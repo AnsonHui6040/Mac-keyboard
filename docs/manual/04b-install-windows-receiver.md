@@ -17,11 +17,11 @@ Windows 接收端是安裝在 Windows 電腦上的接收程式。iPhone 傳來�
 
 ## 一、下載、驗證並安裝
 
-1. 從 GitHub Release 取得安裝檔 `RemoteKeyboard-Setup-0.2.0-alpha.1.exe`，以及同一頁的 `SHA256SUMS.txt`。
+1. 從 GitHub Release 取得安裝檔 `RemoteKeyboard-Setup-0.2.1-alpha.1.exe`，以及同一頁的 `SHA256SUMS.txt`。
 2. 打開 PowerShell，執行下面的指令，把檔案路徑換成你的安裝檔位置。
 
 ```powershell
-Get-FileHash .\RemoteKeyboard-Setup-0.2.0-alpha.1.exe -Algorithm SHA256
+Get-FileHash .\RemoteKeyboard-Setup-0.2.1-alpha.1.exe -Algorithm SHA256
 ```
 
 3. 比對輸出的 Hash 與 `SHA256SUMS.txt` 裡該檔案的值，兩者必須完全相同。值不同時請重新下載，不要安裝。

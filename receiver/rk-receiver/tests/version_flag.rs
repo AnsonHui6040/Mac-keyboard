@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-const EXPECTED_VERSION: &str = "0.2.0-alpha.1";
+const EXPECTED_VERSION: &str = "0.2.1-alpha.1";
 
 fn stdout_of(exe: &str) -> String {
     let output = Command::new(exe).arg("--version").output().expect("binary runs");

@@ -6,7 +6,7 @@ https://github.com/user-attachments/assets/858cf045-bf5e-4028-a40e-83fda9a21d46
 
 Remote Keyboard 讓 iPhone 變成 Mac 的藍牙鍵盤。在 iPhone 上切換到 Remote Keyboard 鍵盤，打的字會經藍牙加密傳到 Mac，直接輸入到 Mac 目前游標所在的文字欄位。鍵盤另有觸控板模式，可以用 iPhone 移動 Mac 的游標、點按與捲動。
 
-目前是 v0.2.0 Alpha 版，透過 SideStore 安裝，不是 App Store 的正式版。
+目前是 v0.2.1 Alpha 版（build 6），透過 SideStore 安裝，不是 App Store 的正式版。
 
 ## 功能
 
@@ -34,8 +34,8 @@ Remote Keyboard 讓 iPhone 變成 Mac 的藍牙鍵盤。在 iPhone 上切換到 
 |---|---|
 | iPhone App | 用 SideStore 安裝開發者提供的 IPA，以你自己的免費 Apple 帳號簽署 |
 | Mac Receiver | GitHub Release 的 zip 檔，解壓縮後放進「應用程式」 |
-| Windows 接收端 | GitHub Release 的安裝檔 `RemoteKeyboard-Setup-0.2.0-alpha.1.exe`，不需要系統管理員權限 |
-| Linux 接收端 | GitHub Release 的 `remote-keyboard_0.2.0.alpha.1_amd64.deb`，用 `sudo apt install ./檔名.deb` 安裝 |
+| Windows 接收端 | GitHub Release 的安裝檔 `RemoteKeyboard-Setup-0.2.1-alpha.1.exe`，不需要系統管理員權限 |
+| Linux 接收端 | GitHub Release 的 `remote-keyboard_0.2.1.alpha.1_amd64.deb`，用 `sudo apt install ./檔名.deb` 安裝 |
 | 公證與簽章 | Mac Receiver 沒有經過 Apple 公證，第一次打開要到系統設定手動允許。Windows 安裝檔沒有簽章，SmartScreen 會警告，按「其他資訊」再按「仍要執行」 |
 | 從 v0.1 升級 | 通訊協定升到 v4，iPhone App 與 Mac Receiver 都要更新，所有電腦都要重新配對 |
 | 有效期 | 免費帳號簽署的 App 只有 7 天有效，要在到期前續簽 |

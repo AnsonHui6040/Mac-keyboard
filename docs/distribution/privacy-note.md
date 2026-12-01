@@ -1,6 +1,6 @@
 # 隱私說明
 
-適用版本：Remote Keyboard v0.2.0 測試版。
+適用版本：Remote Keyboard v0.2.1 測試版。
 
 ## 你打的文字去了哪裡
 

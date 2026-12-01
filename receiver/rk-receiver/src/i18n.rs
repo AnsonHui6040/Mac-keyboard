@@ -195,8 +195,8 @@ mod tests {
 
     #[test]
     fn version_label_reads_the_same_way_as_the_mac_panel() {
-        assert_eq!(version_label(Lang::ZhTw, "0.2.0-alpha.1"), "版本：0.2.0-alpha.1");
-        assert_eq!(version_label(Lang::En, "0.2.0-alpha.1"), "Version: 0.2.0-alpha.1");
+        assert_eq!(version_label(Lang::ZhTw, "0.2.1-alpha.1"), "版本：0.2.1-alpha.1");
+        assert_eq!(version_label(Lang::En, "0.2.1-alpha.1"), "Version: 0.2.1-alpha.1");
     }
 
     #[test]
