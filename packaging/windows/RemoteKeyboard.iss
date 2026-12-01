@@ -5,7 +5,7 @@
 ; (tag is-6_7_3, commit 4adf37ed7f3fd2bd11c6836ba056e3de170fbabf).
 
 #ifndef AppVersion
-  #define AppVersion "0.2.0-alpha.1"
+  #define AppVersion "0.2.1-alpha.1"
 #endif
 #define AppExe "rk-receiver.exe"
 #define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"

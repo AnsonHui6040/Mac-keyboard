@@ -1,3 +1,9 @@
+remote-keyboard (0.2.1~alpha.1) unstable; urgency=low
+
+  * iPhone keyboard gains RIME-based Chinese input; receiver unchanged.
+
+ -- Remote Keyboard <noreply@users.noreply.github.com>  Tue, 01 Dec 2026 12:00:00 +0000
+
 remote-keyboard (0.2.0~alpha.1) unstable; urgency=low
 
   * First Linux package of the Remote Keyboard receiver.

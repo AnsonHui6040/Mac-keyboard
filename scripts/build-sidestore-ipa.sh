@@ -182,13 +182,23 @@ fi
 cp "$GUIDE_SRC" "$OUT/INSTALL-GUIDE.md"
 cp docs/distribution/privacy-note.md "$OUT/PRIVACY-NOTE.md"
 cp docs/distribution/risk-note.md "$OUT/RISK-NOTE.md"
-# 第三方授權全文隨成品提供：CocoaPods 彙整的授權、ML Kit 的 NOTICES、速成字碼表授權。
+# 第三方授權全文隨成品提供：CocoaPods 彙整的授權、ML Kit 的 NOTICES、速成字碼表授權、RIME 授權。
+for f in build/rime/RIME-LICENSES.txt ime/rime/LICENSE-data.txt; do
+  if [ ! -f "$f" ]; then
+    echo "錯誤：找不到 $f，請先執行 scripts/rime/fetch.sh 與 scripts/rime/build-xcframework.sh" >&2
+    exit 1
+  fi
+done
 {
   cat "Pods/Target Support Files/Pods-RemoteKeyboardApp/Pods-RemoteKeyboardApp-acknowledgements.markdown"
   printf '\n\n# Google ML Kit NOTICES\n\n'
   cat Pods/MLKitDigitalInkRecognition/NOTICES
   printf '\n\n# 速成字碼表\n\n'
   cat iOS/RemoteKeyboardExtension/Resources/quick-table-LICENSE.txt
+  printf '\n\n# librime and dependencies\n\n'
+  cat build/rime/RIME-LICENSES.txt
+  printf '\n\n# Input method data\n\n'
+  cat ime/rime/LICENSE-data.txt
 } >"$OUT/THIRD-PARTY-NOTICES.txt"
 sed -e "s#^| 版本 | .*#| 版本 | v${VERSION} (build ${BUILD}) |#" \
     -e "s#^| IPA SHA-256 | .*#| IPA SHA-256 | ${SHA} |#" "$PLAN_SRC" >"$OUT/TEST-CHECKLIST.md"

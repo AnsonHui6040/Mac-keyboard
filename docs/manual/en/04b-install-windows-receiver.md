@@ -17,11 +17,11 @@ This version has no digital signature, so Windows shows a SmartScreen warning th
 
 ## 1. Download, verify, and install
 
-1. From the GitHub Release, get the installer `RemoteKeyboard-Setup-0.2.0-alpha.1.exe` and `SHA256SUMS.txt` from the same page.
+1. From the GitHub Release, get the installer `RemoteKeyboard-Setup-0.2.1-alpha.1.exe` and `SHA256SUMS.txt` from the same page.
 2. Open PowerShell and run the command below. Replace the file path with the location of your installer.
 
 ```powershell
-Get-FileHash .\RemoteKeyboard-Setup-0.2.0-alpha.1.exe -Algorithm SHA256
+Get-FileHash .\RemoteKeyboard-Setup-0.2.1-alpha.1.exe -Algorithm SHA256
 ```
 
 3. Compare the hash in the output with the value for that file in `SHA256SUMS.txt`. The two must be exactly the same. If they differ, download the file again and do not install.

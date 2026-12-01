@@ -4,7 +4,7 @@
 
 The app shows Chinese labels. This manual writes every label, message, button and setting name in English first, with the Chinese exactly as it appears on screen in parentheses after it. Screenshots are the original ones, so they show the Chinese interface.
 
-This manual explains how to install, set up and use Remote Keyboard v0.2.0 Alpha on an iPhone and a computer (a Mac, Windows 11 or Ubuntu 26.04). Every chapter has numbered steps and screenshots, and ends by saying what you should see when it worked.
+This manual explains how to install, set up and use Remote Keyboard v0.2.1 Alpha on an iPhone and a computer (a Mac, Windows 11 or Ubuntu 26.04). Every chapter has numbered steps and screenshots, and ends by saying what you should see when it worked.
 
 To see the whole process once before you start, watch the install tutorial video: [Remote Keyboard install tutorial](https://youtu.be/dGhEuzRpAEg).
 
