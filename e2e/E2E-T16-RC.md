@@ -295,3 +295,5 @@
 | Z1 | 必要 | 確認聽寫探測已關閉；執行 `defaults delete com.ansonhui.remotekeyboard.receiver rk.settleSeconds`（如果有設過） | 所有測試用設定已還原 | TBD | E2E-T13-DICTATION 前置條件；E2E-T04-INJECT 步驟 3 |
 | Z2 | 必要 | 結束 Receiver（面板按「結束」） | 選單列沒有 Receiver，沒有殘留的 MacReceiver 行程（`pgrep -x MacReceiver` 無輸出） | TBD | 全域守則（收工檢查） |
 | Z3 | 必要 | 把 B6 的字元數、F2 的 settle 值、C3 的模型大小、G8 的 AppGroup 結果回報給主代理 | 主代理把 O5 與 settle 實測值寫入規格 §5 | TBD | 計劃 Task 16 Step 5 |
+
+模擬器可查項目的檢查結果：[2026-12-06-simulator-device-items.md](../docs/superpowers/verification/2026-12-06-simulator-device-items.md)（實機欄仍是 TBD）。

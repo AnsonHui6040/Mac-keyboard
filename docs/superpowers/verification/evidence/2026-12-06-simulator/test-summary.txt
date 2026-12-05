@@ -1,0 +1,157 @@
+## ChineseSchemesUITests（PR 168 合併後的 build）
+Test Case 'ChineseSchemesUITests testCangjieTypesMing' passed (28.308 seconds).
+Test Case 'ChineseSchemesUITests testJyutpingTypesNgo' passed (26.817 seconds).
+Test Case 'ChineseSchemesUITests testPinyinTypesTaiwan' passed (31.627 seconds).
+Test Case 'ChineseSchemesUITests testSwitchingSchemeTakesEffectOnReopen' passed (48.693 seconds).
+Test Case 'ChineseSchemesUITests testZhuyinTypesTaiwan' passed (29.625 seconds).
+	 Executed 5 tests, with 0 failures (0 unexpected) in 165.070 (165.076) seconds
+## QuickRimeUITests（PR 168 合併後的 build）
+Test Case 'QuickRimeUITests testQuickTypesThroughRime' passed (18.811 seconds).
+Test Case 'QuickRimeUITests testQuickTypesThroughSwiftWhenOverridden' passed (17.533 seconds).
+	 Executed 2 tests, with 0 failures (0 unexpected) in 36.344 (36.349) seconds
+## HitAreaUITests（PR 168 合併後的 build）
+Test Case 'HitAreaUITests testGapsTypeTheNearestKey' passed (31.764 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 31.764 (31.770) seconds
+## ChineseSchemesDeviceUITests（壓力測試，build 早於 PR 168 合併）
+Test Case 'ChineseSchemesDeviceUITests testEdgeCases_cangjie' passed (268.796 seconds).
+Test Case 'ChineseSchemesDeviceUITests testEdgeCases_jyutping' passed (344.537 seconds).
+Test Case 'ChineseSchemesDeviceUITests testEdgeCases_pinyin' passed (346.837 seconds).
+Test Case 'ChineseSchemesDeviceUITests testEdgeCases_quick' passed (260.729 seconds).
+Test Case 'ChineseSchemesDeviceUITests testEdgeCases_zhuyin' passed (356.477 seconds).
+Test Case 'ChineseSchemesDeviceUITests testNoHang_heavyCandidateUpdates_zhuyin' passed (28.088 seconds).
+Test Case 'ChineseSchemesDeviceUITests testPickCandidate1to10_cangjie' passed (113.466 seconds).
+Test Case 'ChineseSchemesDeviceUITests testPickCandidate1to10_jyutping' passed (104.017 seconds).
+Test Case 'ChineseSchemesDeviceUITests testPickCandidate1to10_pinyin' passed (123.348 seconds).
+Test Case 'ChineseSchemesDeviceUITests testPickCandidate1to10_quick' passed (100.744 seconds).
+Test Case 'ChineseSchemesDeviceUITests testPickCandidate1to10_zhuyin' passed (105.283 seconds).
+Test Case 'ChineseSchemesDeviceUITests testRandomKeys_cangjie' passed (178.589 seconds).
+Test Case 'ChineseSchemesDeviceUITests testRandomKeys_jyutping' passed (208.947 seconds).
+Test Case 'ChineseSchemesDeviceUITests testRandomKeys_pinyin' passed (219.616 seconds).
+Test Case 'ChineseSchemesDeviceUITests testRandomKeys_quick' passed (228.372 seconds).
+Test Case 'ChineseSchemesDeviceUITests testRandomKeys_zhuyin' passed (219.109 seconds).
+Test Case 'ChineseSchemesDeviceUITests testSchemeCycle' passed (174.765 seconds).
+	 Executed 17 tests, with 0 failures (0 unexpected) in 3381.720 (3381.737) seconds
+## SimulatorDeviceItemsUITests
+Test Case 'SimulatorDeviceItemsUITests testSIM01_cangjieCandidates' passed (27.103 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM01_jyutpingCandidates' passed (24.307 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM01_pinyinCandidates' passed (24.408 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM01_quickCandidates' passed (24.360 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM01_zhuyinCandidates' passed (24.185 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM02_jyutpingPhrases' passed (45.805 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM02_pinyinPhrases' passed (54.507 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM02_quickAndCangjieHaveNoPhrases' passed (24.932 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM02_zhuyinPhrases' passed (42.162 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM03_jyutpingInitials' passed (37.399 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM03_pinyinInitials' passed (35.567 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM03_quickAndCangjieSingleKey' passed (37.020 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM03_zhuyinInitials' passed (28.325 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM04_pinyinColloquial' passed (38.796 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM04_zhuyinColloquial' passed (32.007 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM05_partialPickTailWithoutCandidatesThenSpace' passed (34.118 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM05_partialPickThenReturnKeepsPickedText' passed (38.318 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM05_partialPickThenSpace' passed (37.987 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM05_returnWithNothingPickedClearsTheCode' passed (35.276 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM06_noFollowOnSuggestionsAfterPick' passed (27.794 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM07_pagesAndLocalTyping' passed (38.465 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM08_shiftSendsUppercaseThenReturnsToCode' passed (28.401 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM09_licensesPageShowsThirdPartyNotices' passed (23.760 seconds).
+	 Executed 23 tests, with 0 failures (0 unexpected) in 765.005 (765.027) seconds
+## RKHIT
+RKHIT item 0 PASS
+RKHIT item 1 PASS
+RKHIT item 2 PASS
+RKHIT item 3 PASS
+RKHIT item 4 PASS
+RKHIT item 5 PASS
+RKHIT item 6 PASS
+RKHIT item 7 PASS
+RKHIT item 8 PASS
+RKHIT item 9 PASS
+RKHIT item 10 PASS
+RKHIT item 11 PASS
+RKHIT item 12 PASS
+## RKSTRESS
+RKSTRESS B-COUNT scheme=cangjie shown_total=4
+RKSTRESS B-COUNT scheme=jyutping shown_total=132
+RKSTRESS B-COUNT scheme=pinyin shown_total=200
+RKSTRESS B-COUNT scheme=quick shown_total=15
+RKSTRESS B-COUNT scheme=zhuyin shown_total=111
+RKSTRESS A-SUM scheme=cangjie taps=200 zero_cand_with_code=113 max_wait_ms=73 p95_wait_ms=72 commits=9 clears=43 unchanged=0
+RKSTRESS A-SUM scheme=jyutping taps=200 zero_cand_with_code=45 max_wait_ms=160 p95_wait_ms=155 commits=20 clears=31 unchanged=0
+RKSTRESS A-SUM scheme=pinyin taps=200 zero_cand_with_code=36 max_wait_ms=159 p95_wait_ms=154 commits=22 clears=29 unchanged=0
+RKSTRESS A-SUM scheme=quick taps=200 zero_cand_with_code=16 max_wait_ms=104 p95_wait_ms=91 commits=52 clears=61 unchanged=0
+RKSTRESS A-SUM scheme=zhuyin taps=200 zero_cand_with_code=10 max_wait_ms=161 p95_wait_ms=159 commits=25 clears=26 unchanged=0
+RKSTRESS D-SUM passes=10 distinct_expected=5 all_ok=1
+## RKSIM
+RKSIM SIM-01 cangjie hqi first=我 count=1
+RKSIM SIM-01 jyutping si first=時 count=132
+RKSIM SIM-01 pinyin ni first=你 count=103
+RKSIM SIM-01 quick hu first=毛 count=94
+RKSIM SIM-01 zhuyin g4 first=是 count=111
+RKSIM SIM-02 cangjie hqi longest_candidate_chars=1 count=1
+RKSIM SIM-02 jyutping ngodei count=70 position_of_expected=1
+RKSIM SIM-02 jyutping toiwaan count=26 position_of_expected=1
+RKSIM SIM-02 pinyin nihao count=106 position_of_expected=1
+RKSIM SIM-02 pinyin taiwan count=56 position_of_expected=1
+RKSIM SIM-02 pinyin xiexie count=200 position_of_expected=1
+RKSIM SIM-02 zhuyin su3cl3 count=31 position_of_expected=1
+RKSIM SIM-02 zhuyin w96j0 count=32 position_of_expected=1
+RKSIM SIM-03 cangjie h count=2
+RKSIM SIM-03 jyutping gw count=200 composing_chars=2
+RKSIM SIM-03 jyutping n count=200 composing_chars=1
+RKSIM SIM-03 jyutping ngd count=200 position_of_expected=1
+RKSIM SIM-03 pinyin nh count=200 position_of_expected=1
+RKSIM SIM-03 pinyin s count=200 position_of_expected=1
+RKSIM SIM-03 pinyin zh count=200 position_of_expected=2
+RKSIM SIM-03 quick h count=2
+RKSIM SIM-03 zhuyin 5 count=200 composing_chars=1
+RKSIM SIM-03 zhuyin x count=200 composing_chars=1
+RKSIM SIM-04 pinyin bkq count=200 first_matches=true
+RKSIM SIM-04 pinyin nh count=200 first_matches=true
+RKSIM SIM-04 pinyin xx count=200 first_matches=true
+RKSIM SIM-04 zhuyin sc count=200 first_matches=true
+RKSIM SIM-04 zhuyin vv count=200 first_matches=true
+RKSIM SIM-05 after partial pick: composing_chars=4 candidates=180
+RKSIM SIM-05 return after partial pick: field=中 strip_empty=true newline=false
+RKSIM SIM-05 return, nothing picked: field_chars=0 strip_empty=true
+RKSIM SIM-05 space after partial pick, tail no candidates: field=中
+RKSIM SIM-05 space after partial pick: field_chars=2 starts_with_picked=true
+RKSIM SIM-06 after picking one character: composing_chars=0 candidates=0
+RKSIM SIM-07 remote tapped without Full Access: mode=本機 note_shown=true trackpad_key_exists=false
+RKSIM SIM-07 trackpad key in local mode: exists=false
+RKSIM SIM-08 after shift consumed: first=毛 count=94
+RKSIM SIM-08 shift then a: field=A
+RKSIM SIM-09 rk.licenses.mlkit exists=true
+RKSIM SIM-09 rk.licenses.quick exists=true
+RKSIM SIM-09 rk.licenses.rime.summary exists=true
+## SimulatorDeviceItemsUITests（補跑 SIM-04 注音完整碼，單獨一次）
+Test Case 'SimulatorDeviceItemsUITests testSIM04_zhuyinFullCodesStillCompose' passed (55.263 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 55.263 (55.268) seconds
+RKSIM SIM-04 zhuyin yinggaishi count=200 first_matches=true
+RKSIM SIM-04 zhuyin zaijianmian count=135 first_matches=true
+## SimulatorDeviceItemsUITests（補跑 SIM-11 速成頁與符號頁觸及範圍，單獨一次）
+Test Case 'SimulatorDeviceItemsUITests testSIM11_quickPageGapsTypeTheNearestKey' passed (43.363 seconds).
+Test Case 'SimulatorDeviceItemsUITests testSIM11_symbolsPageGapsTypeTheNearestKey' passed (21.182 seconds).
+	 Executed 2 tests, with 0 failures (0 unexpected) in 64.545 (64.549) seconds
+RKSIM SIM-11 quick gap_near_q_matches_q=true gap_near_w_matches_w=true left_of_a_matches_a=true
+RKSIM SIM-11 symbols gap_near_1_types_1 gap_near_2_types_2 left_edge_types_1 field_chars=3
+## SimulatorDeviceItemsUITests（補跑 SIM-12 符號層與換頁，單獨一次）
+Test Case 'SimulatorDeviceItemsUITests testSIM12_symbolLayersAndPagingInLocalMode' passed (100.186 seconds).
+RKSIM SIM-12 layers: layer2_keys_typed=10 field_unchanged_after_10_round_trips=true
+## SimulatorDeviceItemsUITests（補跑 SIM-12 速成刪除與無候選碼，單獨一次）
+Test Case 'SimulatorDeviceItemsUITests testSIM12_quickDeleteAndNoCandidateCode' passed (46.468 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 46.468 (46.472) seconds
+RKSIM SIM-12 hold delete without a code: field_chars=0
+RKSIM SIM-12 hold delete, last code: strip_empty=true field_kept=true
+RKSIM SIM-12 hold delete, two codes: composing_chars_left=1 field_kept=true
+RKSIM SIM-12 zz candidates=0
+RKSIM SIM-12 zz then space: strip_empty=true field_chars=0
+
+## 2026-12-06 審查後補斷言重跑（SIM-07、SIM-12 速成刪除與無候選碼）
+	 Executed 2 tests, with 0 failures (0 unexpected) in 85.467 (85.471) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 85.467 (85.472) seconds
+Test Case '-[RemoteKeyboardUITests.SimulatorDeviceItemsUITests testSIM07_pagesAndLocalTyping]' passed (40.698 seconds).
+Test Case '-[RemoteKeyboardUITests.SimulatorDeviceItemsUITests testSIM12_quickDeleteAndNoCandidateCode]' passed (44.769 seconds).
+RKSIM SIM-07 remote tapped without Full Access: mode=本機 note_shown=true trackpad_key_exists=false
+RKSIM SIM-12 zz candidates=0
+RKSIM SIM-12 zz then space: strip_empty=true field_chars=0
