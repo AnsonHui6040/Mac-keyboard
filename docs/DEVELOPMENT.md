@@ -1,19 +1,23 @@
 # 開發者文件
 
-iPhone 第三方鍵盤 Extension，透過自訂 BLE GATT 將英文、符號、繁體中文手寫與語音文字送到 Mac 目前的可編輯焦點。Mac 端需安裝 menu-bar Receiver。
+iPhone 第三方鍵盤 Extension，透過自訂 BLE GATT 將英文、符號、手寫、中文輸入法與語音文字送到電腦目前的可編輯焦點，並提供觸控板頁控制游標。接收端有 macOS（Swift，menu-bar Receiver）、Windows 與 Linux（Rust，`receiver/`）；手機與電腦在同一區域網路時，觸控板游標改走 Wi-Fi UDP。
 
 ## 狀態
 
 | 項目 | 狀態 |
 |---|---|
-| 設計規格 | v1.3 APPROVED（2026-10-30，D14–D17：三頁鍵盤、中文輸入法介面、手寫採 Google ML Kit、速成、頂部區、即時／草稿） |
-| 實作計劃 | v1.3 APPROVED（2026-10-30，細化 T07–T16，新增 T12b 速成） |
-| 程式碼 | T01–T06 完成：iPhone 鍵盤遠端模式打字經 BLE 送到 Mac 目前焦點（焦點守衛、自動切 ABC、ACK），鍵盤重開後約 0.2–0.7 秒自動重連；T07 協定分幀（v2 信封、多 frame notify、Mac 重組）完成；T08 ACK、去重與排序完成；T09 配對、雙向驗證與加密完成；T10 原生風格英文鍵盤、頁面切換、三行頂部區與即時／草稿完成（實機自動測試通過）；T12 手寫（Google ML Kit，主 App 下載模型）已完成自動驗證，手寫頁改為原生式版面；T13 語音聽寫同步探測（DEBUG）實機可行 |
-| 驗收 | 11/17 PASS（T01–T10、T13）；T11、T12、T12b、T13b、T14、T15、T16 自動通過，實機延至 T16 總清單 |
-| 下一步 | T01–T16 程式與自動驗證已全部完成；使用者依 `e2e/E2E-T16-RC.md` 做實機總測試（176 項，約 6 小時 15 分鐘），結果填回驗收報告 |
-| 後續更新 | 觸控板（D25）、鍵盤版面（D26）、SideStore 測試版發佈流程、密碼攔截、Mac 配對匙改存檔案；SideStore 實測見 `docs/superpowers/verification/2026-11-03-sidestore-device-and-pairing-fix.md` |
+| 最新發佈 | v0.2.1 Alpha 1（2026-12-01）：iPhone 0.2.1 build 6，三個接收端 0.2.1-alpha.1；發佈說明見 `release-notes/v0.2.1-alpha.1.md` |
+| 支援平台 | iOS 18 以上；macOS 15 以上（Apple 晶片）；Windows 11 x64；Ubuntu 26.04 x86_64（GNOME、Wayland） |
+| 協定 | v4：一支 iPhone 可配多台主機，一台接收端可配多支手機（[docs/protocol/v4.md](protocol/v4.md)） |
+| 鍵盤 | 英文、符號、手寫（Google ML Kit）、聽寫同步、觸控板頁；中文輸入改用 librime（D31），內建速成、倉頡五代、注音、粵拼、漢語拼音，倉頡與速成收 Big5 加 HKSCS |
+| 接收端 | Mac 啟動即接收（D29）；Windows、Linux 接收端（D28）有 Windows 安裝程式與 Ubuntu .deb；Wi-Fi 輔助觸控板（D30） |
+| 自動測試 | 2026-12-01 發佈前 `scripts/test-all.sh` 與 `scripts/prerelease-check.sh` 0 FAIL |
+| 實機驗收 | T01–T10、T13 實機 PASS；其餘多數只有自動驗證，實機 TBD：T16 總清單 `e2e/E2E-T16-RC.md`、librime C1／C2、Windows／Linux 多主機、Wi-Fi 輔助手感 B1–B8、鍵盤手感 D20–D24、D26 |
+| 已知問題 | 部分選字後按 Return 會清除已選的字；注音與拼音候選有簡體字（是否移除未決）；Linux 重連 p95 約 7 秒；Linux 連線中斷期間打的字會遺失 |
+| 擱置 | D27 觸控板頁 MacBook 鍵（本機分支 `trackpad-mac-keys`）；librime C3 匯入與 C4 JSON 鍵位未寫計畫 |
+| 下一步 | 使用者實機驗收，先做 v0.2.1 中文輸入，再做 T16 總清單；結果填回各驗收報告 |
 
-最後更新：2026-11-03
+最後更新：2026-12-06
 
 ## 建置
 
