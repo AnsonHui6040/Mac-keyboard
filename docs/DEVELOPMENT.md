@@ -11,10 +11,10 @@ iPhone 第三方鍵盤 Extension，透過自訂 BLE GATT 將英文、符號、�
 | 協定 | v4：一支 iPhone 可配多台主機，一台接收端可配多支手機（[docs/protocol/v4.md](protocol/v4.md)） |
 | 鍵盤 | 英文、符號、手寫（Google ML Kit）、聽寫同步、觸控板頁；中文輸入改用 librime（D31），內建速成、倉頡五代、注音、粵拼、漢語拼音，倉頡與速成收 Big5 加 HKSCS |
 | 接收端 | Mac 啟動即接收（D29）；Windows、Linux 接收端（D28）有 Windows 安裝程式與 Ubuntu .deb；Wi-Fi 輔助觸控板（D30） |
-| 自動測試 | 2026-12-01 發佈前 `scripts/test-all.sh` 與 `scripts/prerelease-check.sh` 0 FAIL |
-| 實機驗收 | T01–T10、T13 實機 PASS；其餘多數只有自動驗證，實機 TBD：T16 總清單 `e2e/E2E-T16-RC.md`、librime C1／C2、Windows／Linux 多主機、Wi-Fi 輔助手感 B1–B8、鍵盤手感 D20–D24、D26 |
-| 已知問題 | 部分選字後按 Return 會清除已選的字；注音與拼音候選有簡體字（是否移除未決）；Linux 重連 p95 約 7 秒；Linux 連線中斷期間打的字會遺失 |
-| 擱置 | D27 觸控板頁 MacBook 鍵（本機分支 `trackpad-mac-keys`）；librime C3 匯入與 C4 JSON 鍵位未寫計畫 |
+| 自動測試 | 全部：`scripts/test-all.sh`；發佈前：`scripts/prerelease-check.sh`（結果寫到 `release/prerelease-report.md`，不提交） |
+| 實機驗收 | T01–T10、T13 實機 PASS；其餘多數只有自動驗證，實機 TBD：T16 總清單 `e2e/E2E-T16-RC.md`、librime C1／C2（含 v0.2.1 兩項修正、注音與拼音記憶體用量）、Windows／Linux 多主機、Wi-Fi 輔助手感 B1–B8、鍵盤手感 D20–D24、D26 |
+| 已知問題 | 注音與拼音候選有簡體字（是否移除未決）；Linux 重連 p95 約 7 秒；Linux 連線中斷期間打的字會遺失；其餘見發佈說明的已知限制 |
+| 擱置 | D27 觸控板頁 MacBook 鍵（本機分支 `trackpad-mac-keys`）；librime C3（匯入方案）與 C4（匯入鍵位）未寫計畫 |
 | 下一步 | 使用者實機驗收，先做 v0.2.1 中文輸入，再做 T16 總清單；結果填回各驗收報告 |
 
 最後更新：2026-12-06
