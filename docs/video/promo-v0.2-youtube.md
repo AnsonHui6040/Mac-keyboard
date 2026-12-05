@@ -17,7 +17,7 @@ Remote Keyboard 把 iPhone 變成電腦的藍牙鍵盤和觸控板。這支影�
 0:16 換到 Windows：手寫中文
 0:28 換到 Linux：速成輸入
 0:38 回到 Mac：觸控板
-0:54 下載與安裝
+0:54 這就是 Remote Keyboard：下載與安裝
 
 下載
 Release 頁面：https://github.com/AnsonHui6040/Mac-keyboard/releases/tag/v0.2.0-alpha.1

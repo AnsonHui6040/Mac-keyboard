@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { FPS, FRAMES, L_CUT, PAD, SEGMENTS, VOICE, seg } from './timeline.ts';
 import { NARRATION } from './narration.ts';
-import { BEAT_PERIOD, BEAT_T0, FADE_SILENT_FROM, FILE_SECONDS, beatOffsetFrames } from './music.ts';
+import { BEAT_PERIOD, BEAT_T0, FADE_SILENT_FROM, FILE_SECONDS, MUSIC_SHA256, beatOffsetFrames } from './music.ts';
 import { PROMO_MUSIC } from './music.ts';
 
 /** The segment boundaries of the first assembly (Task 1 values) before the music moved them. */
@@ -63,4 +64,9 @@ test('the music file, when present, is the length and format the constants say',
   const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', MUSIC_FILE.pathname], { encoding: 'utf8' });
   assert.equal(r.status, 0);
   assert.ok(Math.abs(parseFloat(r.stdout) - FILE_SECONDS) < 0.1, r.stdout);
+});
+
+test('the music file, when present, has the recorded sha256', { skip: !existsSync(MUSIC_FILE) && 'Measured_Steps.mp3 is not in public/audio (git-ignored): sha256 not checked' }, () => {
+  assert.match(MUSIC_SHA256, /^[0-9a-f]{64}$/);
+  assert.equal(createHash('sha256').update(readFileSync(MUSIC_FILE)).digest('hex'), MUSIC_SHA256);
 });
