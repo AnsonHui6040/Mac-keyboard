@@ -116,6 +116,42 @@ final class RimePhoneticMethodTests: XCTestCase {
         XCTAssertEqual(method.handle(.space).passThrough, .space)
     }
 
+    /// P9 plus #163: Return clears the unselected tail but keeps what was already picked, with no newline.
+    func testReturnKeepsSelectedPartWhenTheRestStillHasCandidates() throws {
+        var method = try makeRealMethod(schema: "pinyin", config: .pinyin, id: .pinyin)
+        var output = type("zhongguo", into: &method)
+        output = method.handle(.selectCandidate(try XCTUnwrap(output.candidates.firstIndex(of: "中"))))
+        XCTAssertNil(output.commit)
+        let result = method.handle(.returnKey)
+        XCTAssertEqual(result.commit, "中")
+        XCTAssertNil(result.passThrough)
+        XCTAssertEqual(result.composing, "")
+        XCTAssertTrue(result.candidates.isEmpty)
+        XCTAssertEqual(method.handle(.returnKey).passThrough, .returnKey)
+    }
+
+    func testReturnKeepsSelectedPartWhenTheRestHasNoCandidates() throws {
+        var method = try makeRealMethod(schema: "pinyin", config: .pinyin, id: .pinyin)
+        let expected = type("zhongi", into: &method).candidates.first
+        XCTAssertNotNil(expected)
+        XCTAssertNil(method.handle(.space).commit)
+        let result = method.handle(.returnKey)
+        XCTAssertEqual(result.commit, expected)
+        XCTAssertNil(result.passThrough)
+        XCTAssertEqual(result.composing, "")
+        XCTAssertEqual(method.handle(.returnKey).passThrough, .returnKey)
+    }
+
+    func testReturnWithNothingSelectedStillClearsWithoutCommit() throws {
+        var method = try makeRealMethod(schema: "pinyin", config: .pinyin, id: .pinyin)
+        type("zhongguo", into: &method)
+        let result = method.handle(.returnKey)
+        XCTAssertNil(result.commit)
+        XCTAssertNil(result.passThrough)
+        XCTAssertEqual(result.composing, "")
+        XCTAssertEqual(method.handle(.returnKey).passThrough, .returnKey)
+    }
+
     /// The rest still has candidates, so space behaves as before: select, not commit, keep composing.
     func testSpaceWithCandidatesLeftStillSelectsPartially() throws {
         var method = try makeRealMethod(schema: "pinyin", config: .pinyin, id: .pinyin)

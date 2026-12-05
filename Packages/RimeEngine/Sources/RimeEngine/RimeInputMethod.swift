@@ -44,7 +44,12 @@ public struct RimeInputMethod: ChineseInputMethod {
             reset()
             return IMEOutput(commit: selected)
         case .returnKey:
-            return session.state.input.isEmpty ? IMEOutput(passThrough: .returnKey, shift: shiftPending) : clear()
+            guard !session.state.input.isEmpty else { return IMEOutput(passThrough: .returnKey, shift: shiftPending) }
+            // P9: Return drops the remaining code and passes no newline, but text already picked is never cleared (#163).
+            let selected = session.selectedText
+            guard !selected.isEmpty else { return clear() }
+            reset()
+            return IMEOutput(commit: selected)
         case .selectCandidate(let index):
             guard session.state.candidates.indices.contains(index) else { return state() }
             return commit(index: index)
