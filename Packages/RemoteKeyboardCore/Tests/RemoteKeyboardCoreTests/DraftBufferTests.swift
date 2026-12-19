@@ -2,6 +2,42 @@ import XCTest
 @testable import RemoteKeyboardCore
 
 final class DraftBufferTests: XCTestCase {
+    func testKeepUnsentRestoresTakenTextExactly() {
+        // Line breaks, an emoji and 700 emoji (2,800 bytes) that takeEvents() cuts into two .text events.
+        let original = "ab\n🙂\n" + String(repeating: "😀", count: 700) + "\n\nz"
+        var draft = DraftBuffer()
+        XCTAssertTrue(draft.insert(original))
+        let events = draft.takeEvents()
+        XCTAssertGreaterThan(events.filter { if case .text = $0 { return true } else { return false } }.count, 4)
+        draft.keepUnsent(events[...])
+        XCTAssertEqual(draft.text, original)
+        XCTAssertEqual(draft.cursor, original.count)
+    }
+
+    func testKeepUnsentTakesOnlyTheGivenSliceAndIgnoresOtherKinds() {
+        var draft = DraftBuffer()
+        let events: [EventKind] = [.text("a"), .backspace, .returnKey, .text("b")]
+        draft.keepUnsent(events[1...])
+        XCTAssertEqual(draft.text, "\nb")
+        XCTAssertEqual(draft.cursor, 2)
+        draft.keepUnsent(events[0..<0])
+        XCTAssertTrue(draft.isEmpty); XCTAssertEqual(draft.cursor, 0)
+    }
+
+    func testFitsInOneEvent() {
+        XCTAssertTrue(DraftBuffer.fitsInOneEvent(""))
+        let exactly2000 = "\u{00E9}" + String(repeating: "\u{0301}", count: 999)   // one Character: 2 + 999 * 2 bytes
+        XCTAssertEqual(exactly2000.count, 1)
+        XCTAssertEqual(exactly2000.utf8.count, 2_000)
+        XCTAssertTrue(DraftBuffer.fitsInOneEvent(exactly2000))
+        let over = "e" + String(repeating: "\u{0301}", count: 1_000)   // one Character: 1 + 1,000 * 2 = 2,001 bytes
+        XCTAssertEqual(over.count, 1)
+        XCTAssertEqual(over.utf8.count, 2_001)
+        XCTAssertFalse(DraftBuffer.fitsInOneEvent(over))
+        XCTAssertFalse(DraftBuffer.fitsInOneEvent("ok" + over))
+        XCTAssertTrue(DraftBuffer.fitsInOneEvent(String(repeating: "😀", count: 700)))   // many small Characters
+    }
+
     func testStartsEmptyWithCursorAtZero() {
         let draft = DraftBuffer()
         XCTAssertTrue(draft.isEmpty)

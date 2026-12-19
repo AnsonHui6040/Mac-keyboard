@@ -10,7 +10,13 @@ private final class FakeTextSink: TextSink {
 
 private final class FakeRemoteSink: RemoteEventSink {
     var events: [EventKind] = []
-    func enqueue(_ kind: EventKind) { events.append(kind) }
+    /// After this many events were accepted, `enqueue` refuses (returns false, records nothing).
+    var acceptsFirst: Int = .max
+    func enqueue(_ kind: EventKind) -> Bool {
+        guard events.count < acceptsFirst else { return false }
+        events.append(kind)
+        return true
+    }
 }
 
 final class InputRouterTests: XCTestCase {
@@ -202,6 +208,37 @@ final class InputRouterTests: XCTestCase {
         let (router, _, remote) = makeRouter()
         XCTAssertEqual(router.route(.sendDraft, mode: .remote, transmit: .draft, ready: true, draft: &draft), .draftSent(3))
         XCTAssertEqual(remote.events, [.text("ab"), .returnKey, .text("cd")]); XCTAssertTrue(draft.isEmpty)
+    }
+
+    func testSendDraftStopsAtTheFirstRefusalAndKeepsTheRest() {
+        var draft = DraftBuffer(); _ = draft.insert("ab\ncd")
+        let (router, _, remote) = makeRouter(); remote.acceptsFirst = 1
+        XCTAssertEqual(router.route(.sendDraft, mode: .remote, transmit: .draft, ready: true, draft: &draft),
+                       .draftSendStopped(sent: 1, kept: 2))
+        XCTAssertEqual(remote.events, [.text("ab")])
+        XCTAssertEqual(draft.text, "\ncd"); XCTAssertEqual(draft.cursor, 3)
+    }
+
+    func testSendDraftRefusedAtOnceKeepsTheWholeDraft() {
+        var draft = DraftBuffer(); _ = draft.insert("hi")
+        let (router, _, remote) = makeRouter(); remote.acceptsFirst = 0
+        XCTAssertEqual(router.route(.sendDraft, mode: .remote, transmit: .draft, ready: true, draft: &draft),
+                       .draftSendStopped(sent: 0, kept: 1))
+        XCTAssertEqual(draft.text, "hi")
+    }
+
+    func testInstantKeyRefusedBySinkIsRejected() {
+        var draft = DraftBuffer()
+        let (router, _, remote) = makeRouter(); remote.acceptsFirst = 0
+        XCTAssertEqual(router.route(.character("a"), mode: .remote, transmit: .instant, ready: true, draft: &draft), .rejected)
+    }
+
+    func testOversizedGraphemeIsRefusedAndDraftUnchanged() {
+        let huge = "e" + String(repeating: "\u{0301}", count: 1_000)   // one Character, 2,001 UTF-8 bytes
+        var draft = DraftBuffer(); _ = draft.insert("x")
+        let (router, _, _) = makeRouter()
+        XCTAssertEqual(router.route(.character(huge), mode: .remote, transmit: .draft, ready: true, draft: &draft), .characterTooLarge)
+        XCTAssertEqual(draft.text, "x")
     }
 
     func testSendDraftRejectedWhenNotReady() {
