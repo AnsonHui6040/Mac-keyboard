@@ -56,10 +56,18 @@ public struct InputRouter {
                 draft = taken
                 return .draftSent(sent)
             }
-            draft.keepUnsent(events[sent...])
+            // Nothing left the keyboard: leave the draft exactly as it was (cursor included).
+            if sent > 0 { draft.keepUnsent(events[sent...]) }
             return .draftSendStopped(sent: sent, kept: events.count - sent)
         case .character(let text):
             if mode == .remote, !DraftBuffer.fitsInOneEvent(text) { return .characterTooLarge }
+            // Combining text can merge with the Characters beside the insertion point into one grapheme that no
+            // longer fits an event. Only the draft path inserts (instant mode sends each key on its own). A full
+            // draft is left to `type`, which reports `.draftFull` as before.
+            if mode == .remote, !blocked, transmit == .draft || !draft.isEmpty {
+                var probe = draft
+                if probe.insert(text), !DraftBuffer.fitsInOneEvent(probe.text) { return .characterTooLarge }
+            }
             return type(.text(text), mode: mode, transmit: transmit, ready: ready, blocked: blocked, draft: &draft)
         case .space:
             return type(.text(" "), mode: mode, transmit: transmit, ready: ready, blocked: blocked, draft: &draft)
