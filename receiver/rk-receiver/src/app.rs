@@ -639,7 +639,8 @@ impl App {
                     self.pointer_timing.on_inject(u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX));
                     result
                 }
-                PointerAction::Click { count } => self.injector.click(Button::Left, count),
+                // v4 §8.3: the count is this tap's place in a series, for the OS to judge a double click; never repeat presses by it.
+                PointerAction::Click { .. } => self.injector.click(Button::Left, 1),
                 PointerAction::RightClick => self.injector.click(Button::Right, 1),
                 PointerAction::LeftButton { down } => self.injector.button(Button::Left, down),
                 PointerAction::Scroll { phase: ScrollPhase::Ended | ScrollPhase::Cancelled, .. } => Ok(()),
