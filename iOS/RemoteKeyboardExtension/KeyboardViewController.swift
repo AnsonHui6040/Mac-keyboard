@@ -20,8 +20,11 @@ final class ProbingRemoteSink: @preconcurrency RemoteEventSink {
         self.peripheral = peripheral
         self.onSent = onSent
     }
-    func enqueue(_ kind: EventKind) {
-        if let id = peripheral.send(kind) { onSent(id) }
+    @discardableResult
+    func enqueue(_ kind: EventKind) -> Bool {
+        guard let id = peripheral.send(kind) else { return false }
+        onSent(id)
+        return true
     }
 }
 #endif
@@ -622,6 +625,8 @@ final class KeyboardViewController: UIInputViewController {
             case .draftEdited: drafted += 1
             case .draftFull:
                 showNote("草稿已滿，聽寫差分未同步")
+            case .characterTooLarge:
+                showNote("這個字元太長，無法送出")
             case .rejected:
                 // Dropped, not drafted and not sent: the Mac has nowhere to type it. Every later key of this difference
                 // would be dropped the same way, so stop and say so once.
@@ -629,7 +634,7 @@ final class KeyboardViewController: UIInputViewController {
                     link: peripheral.linkState, receiver: peripheral.latestStatus, platform: hostPlatform) { showNote(text) }
             default: break
             }
-            if outcome == .draftFull || outcome == .rejected { break }
+            if outcome == .draftFull || outcome == .rejected || outcome == .characterTooLarge { break }
         }
         if drafted > 0 {
             dictationMirror.noteDrafted(drafted)
@@ -979,7 +984,7 @@ final class KeyboardViewController: UIInputViewController {
     private func route(_ action: KeyAction) -> Bool {
         let outcome = router.route(action, mode: mode, transmit: transmit, ready: isReady, draft: &draft, blocked: isBlocked)
         handle(outcome, for: action)
-        return outcome != .draftFull && outcome != .rejected
+        return outcome != .draftFull && outcome != .rejected && outcome != .characterTooLarge
     }
 
     private func handle(_ outcome: RouteOutcome, for action: KeyAction) {
@@ -1016,6 +1021,11 @@ final class KeyboardViewController: UIInputViewController {
                     link: peripheral.linkState, receiver: peripheral.latestStatus, platform: hostPlatform) {
                 showNote(text)
             }
+        case .draftSendStopped:
+            showNote("草稿未全部送出，餘下內容留在草稿")
+            refreshStatus()
+        case .characterTooLarge:
+            showNote("這個字元太長，無法送出")
         case .draftEdited, .draftSent:
             refreshStatus()
         case .dismissKeyboard:

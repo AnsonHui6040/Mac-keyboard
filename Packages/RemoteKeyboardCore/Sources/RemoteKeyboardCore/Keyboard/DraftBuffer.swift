@@ -5,6 +5,11 @@ public struct DraftBuffer: Sendable, Equatable {
     /// A `.text` event stays well under the 2,000 byte mark so one message is always a handful of frames.
     public static let maxEventBytes = 2_000
 
+    /// Whether every `Character` of `s` fits in one `.text` event, so `takeEvents()` can always cut `s` between them.
+    public static func fitsInOneEvent(_ s: String) -> Bool {
+        s.allSatisfy { String($0).utf8.count <= maxEventBytes }
+    }
+
     public private(set) var text: String
     public private(set) var cursor: Int
 
@@ -46,6 +51,21 @@ public struct DraftBuffer: Sendable, Equatable {
     /// Puts the cursor before the Character at `index`, clamped to `0...text.count`.
     public mutating func moveCursor(to index: Int) {
         cursor = min(max(0, index), text.count)
+    }
+
+    /// Replaces the draft with the text of events that were taken but not delivered (`.text(s)` is `s`, `.returnKey` is
+    /// a line break, anything else is ignored) and puts the cursor at the end.
+    public mutating func keepUnsent(_ events: ArraySlice<EventKind>) {
+        var restored = ""
+        for event in events {
+            switch event {
+            case .text(let s): restored += s
+            case .returnKey: restored += "\n"
+            default: break
+            }
+        }
+        text = restored
+        cursor = restored.count
     }
 
     /// Empties the draft and returns what to send: each line as `.text` events of at most `maxEventBytes` UTF-8 bytes

@@ -44,10 +44,22 @@ public struct InputRouter {
             return .draftEdited
         case .sendDraft:
             guard mode == .remote, ready, !draft.isEmpty else { return .rejected }
-            let events = draft.takeEvents()
-            for event in events { remote.enqueue(event) }
-            return .draftSent(events.count)
+            // Work on a copy: the draft is only emptied once every event was handed over.
+            var taken = draft
+            let events = taken.takeEvents()
+            var sent = 0
+            for event in events {
+                guard remote.enqueue(event) else { break }
+                sent += 1
+            }
+            if sent == events.count {
+                draft = taken
+                return .draftSent(sent)
+            }
+            draft.keepUnsent(events[sent...])
+            return .draftSendStopped(sent: sent, kept: events.count - sent)
         case .character(let text):
+            if mode == .remote, !DraftBuffer.fitsInOneEvent(text) { return .characterTooLarge }
             return type(.text(text), mode: mode, transmit: transmit, ready: ready, blocked: blocked, draft: &draft)
         case .space:
             return type(.text(" "), mode: mode, transmit: transmit, ready: ready, blocked: blocked, draft: &draft)
@@ -69,7 +81,7 @@ public struct InputRouter {
             guard case .backspace = key, !draft.isEmpty else { return .rejected }
         } else if transmit != .draft, draft.isEmpty {
             guard ready else { return .rejected }
-            remote.enqueue(key.eventKind)
+            guard remote.enqueue(key.eventKind) else { return .rejected }
             return .enqueuedRemote
         }
         switch key {

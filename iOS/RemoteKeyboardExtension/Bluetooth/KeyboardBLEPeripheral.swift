@@ -1288,5 +1288,7 @@ extension KeyboardBLEPeripheral: @preconcurrency CBPeripheralManagerDelegate {
 }
 
 extension KeyboardBLEPeripheral: @preconcurrency RemoteEventSink {
-    func enqueue(_ kind: EventKind) { send(kind) }
+    /// `true` only when the event was sealed, framed and put in the notify queue.
+    @discardableResult
+    func enqueue(_ kind: EventKind) -> Bool { send(kind) != nil }
 }
