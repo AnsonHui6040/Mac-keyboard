@@ -8,7 +8,7 @@
 
 - Task 1：Rust 點擊每包只按放一次（R1）
 - Task 2：未開始
-- Task 3：未開始
+- Task 3：草稿送出回報真實結果，超大字素不進草稿（R2-1、R2-3）
 - Task 4：未開始
 - Task 5：未開始
 - Task 6：未開始
@@ -49,3 +49,41 @@
 | 連點兩下選取一個字（5 次） | Ubuntu | TBD |
 | 連點三下選取一行（5 次） | Ubuntu | TBD |
 | 同樣操作（對照） | Mac | TBD |
+
+## Task 3：草稿送出回報真實結果，超大字素不進草稿（R2-1、R2-3）
+
+### 改了什麼
+
+- `RemoteEventSink.enqueue` 改回 `Bool`：`true` 表示事件已交給藍牙發送佇列，`false` 表示沒有送出（未連線、未驗證、編碼失敗）。`KeyboardBLEPeripheral` 與 DEBUG 的 `ProbingRemoteSink` 以 `send(kind) != nil` 回報。
+- `InputRouter` 送出草稿：逐個事件交出，第一次被拒即停。
+  - 全部交出：清空草稿，回 `.draftSent(n)`。
+  - 部分交出：未交出的部分放回草稿（`DraftBuffer.keepUnsent`），回 `.draftSendStopped(sent:kept:)`。
+  - 第一個事件就被拒：草稿完全不動（游標也不動）。
+  - 先前不論是否送出，草稿都會被清空。
+- 即時模式下發送被拒時回 `.rejected`，不再回 `.enqueuedRemote`。
+- Remote 模式下，要插入的字素超過一個事件的上限（2,000 bytes）時回 `.characterTooLarge`，草稿不變；插入後會與游標旁字元合併成超大字素的情況也一樣拒絕。
+- 鍵盤提示（台灣用語）：「草稿未全部送出，餘下內容留在草稿」、「這個字元太長，無法送出」。
+- 新增測試：
+  - `InputRouterTests`：`testSendDraftStopsAtTheFirstRefusalAndKeepsTheRest`、`testSendDraftRefusedAtOnceKeepsTheWholeDraft`、`testSendDraftRefusedAtOnceKeepsTheCursor`、`testInstantKeyRefusedBySinkIsRejected`、`testOversizedGraphemeIsRefusedAndDraftUnchanged`、`testCombiningMarksThatWouldGrowAGraphemePastOneEventAreRefused`
+  - `DraftBufferTests`：`testKeepUnsentRestoresTakenTextExactly`、`testKeepUnsentTakesOnlyTheGivenSliceAndIgnoresOtherKinds`、`testFitsInOneEvent`
+
+### 自動驗證
+
+在 Anson 的 Mac 上執行（Xcode 27.3、Swift 6.4.4），獨立 worktree。
+
+| 項目 | commit | 結果 |
+|---|---|---|
+| RED（新測試，未修正） | `85f2f82` | 編譯失敗（`FakeRemoteSink` 的 `enqueue -> Bool` 不符合舊 protocol），如計劃預期 |
+| GREEN | `3ddd4e0` | InputRouterTests＋DraftBufferTests 60/0；`scripts/test-all.sh --only core` 1261/0；`--only ios` BUILD SUCCEEDED；`--only mac` 409/0 |
+| RED（審查補充的 2 個測試） | `45f7e30` | 62 tests, 3 failures：只有 `testSendDraftRefusedAtOnceKeepsTheCursor`（游標 11 ≠ 5）與 `testCombiningMarksThatWouldGrowAGraphemePastOneEventAreRefused`（回 `draftEdited`） |
+| GREEN（最終） | `3ee8b79` | InputRouterTests＋DraftBufferTests 62/0；core 1263/0；ios BUILD SUCCEEDED |
+
+最終 commit 只改了 `InputRouter.swift`，Mac Receiver 不使用 `InputRouter`／`DraftBuffer`，所以 Mac 測試沿用 `3ddd4e0` 的 409/0。改動檔案沒有編譯警告。iOS 鍵盤的實際行為只確認到模擬器可建置，未測試。
+
+獨立審查：APPROVE WITH NITS。採納：第一個事件被拒時保留游標、檢查插入後合併的字素大小。未採納：編碼失敗時會先後出現「事件過大，未送出」與「草稿未全部送出」兩個提示；即時模式在已連線時被拒不顯示提示（修正前同樣沒有提示）。
+
+### 實機驗證
+
+| 項目 | 平台 | 狀態 |
+|---|---|---|
+| 草稿輸入三行，送出瞬間關掉 Mac 藍牙：未送出的部分仍在草稿並有提示；重開藍牙再送出，Mac 只收到餘下部分 | iPhone＋Mac | TBD |
