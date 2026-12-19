@@ -347,14 +347,12 @@ impl PointerEngine {
                 self.scrolling = true;
                 actions.push(PointerAction::Scroll { dx, dy, phase });
             }
-            Some(ScrollPhase::Ended | ScrollPhase::Cancelled) => {
-                // Only ends a scroll that is going; the displacement of the packet is dropped.
-                if self.scrolling {
-                    self.scrolling = false;
-                    actions.push(PointerAction::Scroll { dx: 0.0, dy: 0.0, phase: ScrollPhase::Ended });
-                }
+            // Only ends a scroll that is going; the displacement of the packet is dropped.
+            Some(ScrollPhase::Ended | ScrollPhase::Cancelled) if self.scrolling => {
+                self.scrolling = false;
+                actions.push(PointerAction::Scroll { dx: 0.0, dy: 0.0, phase: ScrollPhase::Ended });
             }
-            None => {}
+            Some(ScrollPhase::Ended | ScrollPhase::Cancelled) | None => {}
         }
     }
 }

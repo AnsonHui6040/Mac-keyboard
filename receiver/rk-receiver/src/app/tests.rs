@@ -2067,3 +2067,50 @@ fn feel_baseline_tick_constants() {
     assert_eq!(FRAME_TICK_MS, 8);
     assert_eq!(WATCHDOG_TICK_MS, 25);
 }
+
+// ---------------------------------------------------------------- click sequence (v4 §8.3)
+
+fn click_packet_with(channels: &mut ChannelSet, button: u8, count: u8, buttons: u8, seq: u16) -> Vec<u8> {
+    let mut click = PointerPayload::new(Opcode::Click, buttons, 0, 0, 0, seq);
+    click.arg = PointerPayload::click_arg(button, count);
+    packet(channels, click)
+}
+
+#[test]
+fn click_sequence_one_two_one_presses_three_times() {
+    let (mut rig, mut phone, mut channels, grant) = pointer_rig();
+    rig.send_event(&phone, 1, EventKind::PointerOpen { grant, wifi: None });
+    rig.acks(&mut phone);
+    for (seq, count) in [(2, 1), (3, 2), (4, 1)] {
+        rig.notify(click_packet_with(&mut channels, 0, count, 0, seq));
+    }
+    assert_eq!(rig.injector.calls().iter().filter(|c| **c == Call::Click(Button::Left, 1)).count(), 3);
+    assert_eq!(clicks(&rig), 3);
+}
+
+#[test]
+fn a_lone_second_tap_presses_once() {
+    // The first tap was lost on the way: only the packet with sequence 2 arrives.
+    let (mut rig, mut phone, mut channels, grant) = pointer_rig();
+    rig.send_event(&phone, 1, EventKind::PointerOpen { grant, wifi: None });
+    rig.acks(&mut phone);
+    rig.notify(click_packet_with(&mut channels, 0, 2, 0, 2));
+    let presses: Vec<Call> = rig.injector.calls().into_iter().filter(|c| matches!(c, Call::Click(..))).collect();
+    assert_eq!(presses, vec![Call::Click(Button::Left, 1)]);
+}
+
+#[test]
+fn right_click_and_click_during_drag_are_unchanged() {
+    let (mut rig, mut phone, mut channels, grant) = pointer_rig();
+    rig.send_event(&phone, 1, EventKind::PointerOpen { grant, wifi: None });
+    rig.acks(&mut phone);
+    rig.notify(click_packet_with(&mut channels, 1, 1, 0, 2));
+    let presses: Vec<Call> = rig.injector.calls().into_iter().filter(|c| matches!(c, Call::Click(..))).collect();
+    assert_eq!(presses, vec![Call::Click(Button::Right, 1)]);
+
+    // The left button goes down with a newer sequence; a left click that carries it does not click.
+    rig.notify(packet(&mut channels, PointerPayload::new(Opcode::ButtonState, 1, 0, 0, 0, 3)));
+    assert!(rig.injector.calls().contains(&Call::Button(Button::Left, true)), "the left button is held");
+    rig.notify(click_packet_with(&mut channels, 0, 2, 1, 4));
+    assert_eq!(clicks(&rig), 1, "only the right click: no left click while the button is held");
+}
