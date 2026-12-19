@@ -227,6 +227,14 @@ final class InputRouterTests: XCTestCase {
         XCTAssertEqual(draft.text, "hi")
     }
 
+    func testSendDraftRefusedAtOnceKeepsTheCursor() {
+        var draft = DraftBuffer(); _ = draft.insert("hello world"); draft.moveCursor(to: 5)
+        let (router, _, remote) = makeRouter(); remote.acceptsFirst = 0
+        XCTAssertEqual(router.route(.sendDraft, mode: .remote, transmit: .draft, ready: true, draft: &draft),
+                       .draftSendStopped(sent: 0, kept: 1))
+        XCTAssertEqual(draft.text, "hello world"); XCTAssertEqual(draft.cursor, 5)
+    }
+
     func testInstantKeyRefusedBySinkIsRejected() {
         var draft = DraftBuffer()
         let (router, _, remote) = makeRouter(); remote.acceptsFirst = 0
@@ -239,6 +247,14 @@ final class InputRouterTests: XCTestCase {
         let (router, _, _) = makeRouter()
         XCTAssertEqual(router.route(.character(huge), mode: .remote, transmit: .draft, ready: true, draft: &draft), .characterTooLarge)
         XCTAssertEqual(draft.text, "x")
+    }
+
+    func testCombiningMarksThatWouldGrowAGraphemePastOneEventAreRefused() {
+        let marks = String(repeating: "\u{0301}", count: 1_000)   // one Character of its own, 2,000 bytes
+        var draft = DraftBuffer(); _ = draft.insert("e")
+        let (router, _, remote) = makeRouter()
+        XCTAssertEqual(router.route(.character(marks), mode: .remote, transmit: .draft, ready: true, draft: &draft), .characterTooLarge)
+        XCTAssertEqual(draft.text, "e"); XCTAssertEqual(remote.events, [])
     }
 
     func testSendDraftRejectedWhenNotReady() {
