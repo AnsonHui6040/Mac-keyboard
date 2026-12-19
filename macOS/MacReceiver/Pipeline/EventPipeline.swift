@@ -2,7 +2,8 @@ import Foundation
 import OSLog
 import RemoteKeyboardCore
 
-/// Turns each verified keyboard event into at most one injection and exactly one ack.
+/// Turns each verified keyboard event into at most one injection and at most one ack (no ack when the link the event
+/// came on is lost).
 ///
 /// Events arrive here only after `ReceiverSecurity` authenticated the connection and opened the sealed payload; the
 /// pipeline never sees a plaintext message from the radio.
@@ -16,10 +17,11 @@ import RemoteKeyboardCore
 /// fresh before the guard and once more right before posting. Logs carry kind, length, result and timing only.
 ///
 /// An ack belongs to the link its event arrived on. The event in flight remembers the link generation it started in
-/// and checks it after each focus read that follows a wait. If the link was lost meanwhile: an event not yet posted is
-/// abandoned (nothing typed, nothing remembered for deduplication, so the phone's resend is handled as new, and no
-/// ack); an event already posted stays remembered but its ack is dropped, since a later connection must not be told
-/// about an event of an earlier one. The resend gets the original code from the deduplicator.
+/// and checks it after the guard read and after each later focus read that follows a wait. If the link was lost
+/// meanwhile: an event not yet posted is abandoned (nothing typed, nothing remembered for deduplication, so the
+/// phone's resend is handled as new, and no ack); an event already posted stays remembered but its ack is dropped,
+/// since a later connection must not be told about an event of an earlier one. The resend gets the original code
+/// from the deduplicator.
 @MainActor
 final class EventPipeline {
     private static let log = Logger(subsystem: "com.ansonhui.remotekeyboard.receiver", category: "pipeline")
@@ -190,6 +192,8 @@ final class EventPipeline {
         guard event.focusEpoch != nil else { return .staleFocus }
         // Fresh read immediately before the guard.
         let decision = FocusGuard.authorize(eventEpoch: event.focusEpoch, current: await snapshot())
+        // The link went while the focus was read; nothing was typed, so the resend must be processed, not repeated.
+        if generation != startedIn { return nil }
         if let refusal = Self.ackCode(for: decision) { return refusal }
 
         var lateDecision = InjectionDecision.allow
