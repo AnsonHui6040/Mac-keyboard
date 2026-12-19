@@ -228,6 +228,7 @@ final class EventPipelineTests: XCTestCase {
         XCTAssertEqual(h.poster.batches.count, 0)
         XCTAssertEqual(h.state.acks, [], "the link the event came on is gone")
         XCTAssertEqual(h.controller.current, zhuyin, "the input source is still restored")
+        h.state.onRead = nil   // break the cycle state -> hook -> pipeline -> snapshot closure -> state
     }
 
     func testLinkLossAfterPostingKeepsTheDedupRecordButSendsNoAck() async throws {
@@ -266,6 +267,22 @@ final class EventPipelineTests: XCTestCase {
         XCTAssertEqual(composition.cancels, 0)
         XCTAssertEqual(h.poster.batches.count, 0)
         XCTAssertEqual(h.state.acks, [])
+        h.state.onRead = nil   // break the cycle state -> hook -> pipeline -> snapshot closure -> state
+    }
+
+    func testLinkLossDuringTheGuardReadRecordsNothing() async throws {
+        // Read 1 is the guard read and sees a stale epoch; the link goes while it is being read. Later reads allow.
+        let h = harness(snapshots: [snapshot(epoch: 6), snapshot(epoch: 5)])
+        let pipeline = h.pipeline
+        h.state.onRead = { n in if n == 1 { pipeline.discardQueued() } }
+        let (event, id) = try frame(.text("A"), epoch: 5)
+        await h.pipeline.process(event)
+        XCTAssertEqual(h.poster.batches.count, 0)
+        XCTAssertEqual(h.state.acks, [], "the link the event came on is gone")
+        h.state.onRead = nil   // break the cycle state -> hook -> pipeline -> snapshot closure -> state
+        await h.pipeline.process(event)   // the same event again, on the new link
+        XCTAssertEqual(h.poster.batches.count, 1, "nothing was recorded, so the resend is handled as new")
+        XCTAssertEqual(h.state.acks, [Ack(eventId: id, result: .posted)])
     }
 
     func testOpenCompositionAcksCompositionActive() async throws {
