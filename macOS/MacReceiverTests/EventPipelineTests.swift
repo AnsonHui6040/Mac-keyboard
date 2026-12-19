@@ -11,7 +11,12 @@ final class EventPipelineTests: XCTestCase {
 
     @MainActor private final class RecordingPoster: EventPosting {
         var batches: [[CGEvent]] = []
-        func post(_ events: [CGEvent]) { batches.append(events) }
+        /// Runs right after a batch is recorded, i.e. while the event is being posted.
+        var onPost: (() -> Void)?
+        func post(_ events: [CGEvent]) {
+            batches.append(events)
+            onPost?()
+        }
         var keycodes: [Int64] { batches.map { $0[0].getIntegerValueField(.keyboardEventKeycode) } }
     }
 
@@ -51,9 +56,12 @@ final class EventPipelineTests: XCTestCase {
         var acks: [Ack] = []
         var pings: [[Int64]] = []
         var restores: [Bool] = []
+        /// Called with the running read count right after each focus read is counted, before it returns.
+        var onRead: ((Int) -> Void)?
         init(_ snapshots: [FocusSnapshot?]) { self.snapshots = snapshots }
         func next() -> FocusSnapshot? {
             reads += 1
+            onRead?(reads)
             return snapshots.count > 1 ? snapshots.removeFirst() : snapshots.first ?? nil
         }
     }
@@ -207,6 +215,57 @@ final class EventPipelineTests: XCTestCase {
         XCTAssertEqual(h.poster.batches.count, 0)
         XCTAssertEqual(h.state.acks.map(\.result), [.staleFocus])
         XCTAssertEqual(h.controller.current, zhuyin, "the original input source is restored")
+    }
+
+    // MARK: Link loss while an event is in flight
+
+    func testLinkLossDuringTheSwitchPostsNothingAndSendsNoAck() async throws {
+        // Read 1 is the guard; read 2 is the re-check right before posting, after the switch.
+        let h = harness(snapshots: [snapshot()], current: zhuyin)
+        let pipeline = h.pipeline
+        h.state.onRead = { n in if n == 2 { pipeline.discardQueued() } }
+        await h.pipeline.process(try frame(.text("A")).0)
+        XCTAssertEqual(h.poster.batches.count, 0)
+        XCTAssertEqual(h.state.acks, [], "the link the event came on is gone")
+        XCTAssertEqual(h.controller.current, zhuyin, "the input source is still restored")
+    }
+
+    func testLinkLossAfterPostingKeepsTheDedupRecordButSendsNoAck() async throws {
+        let h = harness(snapshots: [snapshot()])
+        let pipeline = h.pipeline
+        h.poster.onPost = { pipeline.discardQueued() }
+        let (event, id) = try frame(.text("A"))
+        await h.pipeline.process(event)
+        XCTAssertEqual(h.poster.batches.count, 1)
+        XCTAssertEqual(h.state.acks, [])
+        h.poster.onPost = nil
+        await h.pipeline.process(event)   // the same event again, on the new link
+        XCTAssertEqual(h.poster.batches.count, 1, "typed once")
+        XCTAssertEqual(h.state.acks, [Ack(eventId: id, result: .posted)])
+    }
+
+    func testEventAbandonedBeforePostingIsTypedWhenItComesAgain() async throws {
+        let h = harness(snapshots: [snapshot()], current: zhuyin)
+        let pipeline = h.pipeline
+        h.state.onRead = { n in if n == 2 { pipeline.discardQueued() } }
+        let (event, id) = try frame(.text("A"))
+        await h.pipeline.process(event)
+        h.state.onRead = nil
+        await h.pipeline.process(event)
+        XCTAssertEqual(h.poster.batches.count, 1)
+        XCTAssertEqual(h.state.acks, [Ack(eventId: id, result: .posted)])
+    }
+
+    func testLinkLossBeforeEscapeNeverPostsEscape() async throws {
+        // Read 1 is the guard; read 2 is the authorization made before Escape.
+        let composition = FakeComposition(.composing)
+        let h = harness(snapshots: [snapshot()], current: zhuyin, composition: composition)
+        let pipeline = h.pipeline
+        h.state.onRead = { n in if n == 2 { pipeline.discardQueued() } }
+        await h.pipeline.process(try frame(.text("A")).0)
+        XCTAssertEqual(composition.cancels, 0)
+        XCTAssertEqual(h.poster.batches.count, 0)
+        XCTAssertEqual(h.state.acks, [])
     }
 
     func testOpenCompositionAcksCompositionActive() async throws {
