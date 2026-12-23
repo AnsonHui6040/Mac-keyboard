@@ -418,7 +418,7 @@ func testUnconfirmedDraftNote()                 // 兩個常數的字面值
 - Consumes: `EventSender`、`NotifyQueue`。
 - Produces:
   - `public struct OutboundSession: Sendable { public var sender: EventSender; public var queue: NotifyQueue; public init() }`
-  - `public mutating func handOver(linkCanSendEvents: Bool) -> Int`：`true` → 什麼都不變，回 0；`false` → 新 `EventSender(sessionId: UUID())`、清空 `queue`，回被丟下的未答事件數（舊 sender 的 `linkLost().count`；草稿段落在連線離開 `.connected` 或重新訂閱時已由 Task 3B 交還，這裡不再處理）。
+  - `public mutating func handOver(linkCanSendEvents: Bool) -> EventSender.Unconfirmed`：`true` → 什麼都不變，回 `.init(count: 0, draft: [])`；`false` → 新 `EventSender(sessionId: UUID())`、清空 `queue`，回舊 sender 的 `linkLost()`。`draft` 通常是空的（Task 3B 已在斷線或重新訂閱時交還）；例外是配對金鑰讀取失敗後握手失敗、Mac 尚未取消訂閱、又換了 controller，這時要把 `draft` 交給新 controller（審查發現，2026-12-24）。
 
 - [ ] **Step 1: 寫失敗測試**
 
@@ -428,7 +428,7 @@ func testHandOverOnALiveLinkKeepsSessionQueueAndPending() {
     _ = s.sender.make(.text("a"), focusEpoch: 1)
     s.queue.enqueue(Data([1])); s.queue.enqueue(Data([2]))
     let id = s.sender.sessionId
-    XCTAssertEqual(s.handOver(linkCanSendEvents: true), 0)
+    XCTAssertEqual(s.handOver(linkCanSendEvents: true), .init(count: 0, draft: []))
     XCTAssertEqual(s.sender.sessionId, id)
     XCTAssertEqual(s.queue.pendingCount, 2)
     XCTAssertEqual(s.sender.pendingCount, 1)
@@ -436,10 +436,10 @@ func testHandOverOnALiveLinkKeepsSessionQueueAndPending() {
 
 func testHandOverWithoutALiveLinkStartsFreshAndReportsWhatWasLeft() {
     var s = OutboundSession()
-    _ = s.sender.make(.text("a"), focusEpoch: 1); _ = s.sender.make(.backspace, focusEpoch: 1)
+    _ = s.sender.make(.text("a"), focusEpoch: 1, fromDraft: true); _ = s.sender.make(.backspace, focusEpoch: 1)
     s.queue.enqueue(Data([1]))
     let id = s.sender.sessionId
-    XCTAssertEqual(s.handOver(linkCanSendEvents: false), 2)
+    XCTAssertEqual(s.handOver(linkCanSendEvents: false), .init(count: 2, draft: [.text("a")]))
     XCTAssertNotEqual(s.sender.sessionId, id)
     XCTAssertEqual(s.queue.pendingCount, 0)
     XCTAssertEqual(s.sender.pendingCount, 0)
@@ -455,7 +455,7 @@ Expected: 編譯失敗（`OutboundSession` 未定義）。
 
 - [ ] **Step 4: 接到 `KeyboardBLEPeripheral`**
 
-`private var outbound = OutboundSession()`；原 `sender`、`queue` 兩個 stored property 改成轉到 `outbound.sender`、`outbound.queue` 的 computed property（get／set），其餘 27 處用法不動。`startSession()` 改為 `let dropped = outbound.handOver(linkCanSendEvents: handshake?.canSendEvents == true)`，`dropped > 0` 時寫 `KeyboardLifecycleLog` 一個只含數量的事件（新增 case `.sessionDropped(unanswered: Int)`）。`endSession()` 先 `handshake = nil` 再呼叫 `startSession()` 的順序不變，所以一定走重置分支。更新 `startSession()` 與 `appear(...)` 的註解。
+`private var outbound = OutboundSession()`；原 `sender`、`queue` 兩個 stored property 改成轉到 `outbound.sender`、`outbound.queue` 的 computed property（get／set），其餘 27 處用法不動。`startSession()` 改為 `let dropped = outbound.handOver(linkCanSendEvents: handshake?.canSendEvents == true)`，`dropped.count > 0` 時寫 `KeyboardLifecycleLog` 一個只含數量的事件（新增 case `.sessionDropped(unanswered: Int)`）。`endSession()` 先 `handshake = nil` 再呼叫 `startSession()` 的順序不變，所以一定走重置分支。`dropped.draft` 非空時，在 `appear(...)` 設定新 callback 之後呼叫 `onUnconfirmedDraft`。更新 `startSession()` 與 `appear(...)` 的註解。
 
 - [ ] **Step 5: 跑測試確認通過**
 
