@@ -1046,10 +1046,10 @@ final class KeyboardViewController: UIInputViewController {
             dismissKeyboard()
         case .cycleHost:
             // The keyboard types to the next paired host. The old host's note says nothing about the new one, so it goes; the
-            // status cell then shows the new name with 未連接 until that host connects. Dropping the old link can put draft
-            // text back (`onUnconfirmedDraft`, during `cycleHost`), and the note asking to check it must stay.
+            // status cell then shows the new name with 未連接 until that host connects. While the draft holds unanswered
+            // text (dropping the old link can put it back), the note asking to check it takes the old one's place.
             guard peripheral.cycleHost() != nil else { return }
-            if draft.needsCheck { refreshStatus() } else { showNote(nil) }
+            showNote(draft.needsCheck ? StatusLine.unconfirmedDraftNote : nil)
         case .insertedLocally, .enqueuedRemote, .advanceInputMode:
             break
         }

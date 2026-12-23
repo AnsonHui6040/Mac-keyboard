@@ -43,6 +43,26 @@ final class DraftBufferTests: XCTestCase {
         XCTAssertEqual(draft.textAfterCursor, "yz")
     }
 
+    func testPutBackKeepsTheCursorInRangeWhenCharactersMergeAtTheJoin() {
+        // A lone combining mark is a Character of its own until text is put in front of it.
+        var atEnd = DraftBuffer()
+        XCTAssertTrue(atEnd.insert("\u{301}x"))
+        XCTAssertEqual(atEnd.cursor, 2)
+        atEnd.putBack(unconfirmed: [.text("e")])
+        XCTAssertEqual(atEnd.text, "e\u{301}x")
+        XCTAssertEqual(atEnd.text.count, 2)
+        XCTAssertEqual(atEnd.cursor, 2)
+
+        var inside = DraftBuffer()
+        XCTAssertTrue(inside.insert("\u{301}x"))
+        inside.moveCursor(to: 1)
+        inside.putBack(unconfirmed: [.text("e")])
+        XCTAssertEqual(inside.text, "e\u{301}x")
+        XCTAssertEqual(inside.text.count, 2)
+        XCTAssertEqual(inside.cursor, 1)
+        XCTAssertEqual(inside.textAfterCursor, "x")
+    }
+
     func testPutBackMayPassTheCapWithoutLosingText() {
         var draft = DraftBuffer()
         let newer = String(repeating: "b", count: 600), older = String(repeating: "a", count: 600)

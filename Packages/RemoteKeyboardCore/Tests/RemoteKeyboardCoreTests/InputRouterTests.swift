@@ -240,6 +240,20 @@ final class InputRouterTests: XCTestCase {
         XCTAssertEqual(draft.text, "ab\ncd")
     }
 
+    func testAPartialResendOfAPutBackDraftStillAsksForACheck() {
+        var draft = DraftBuffer()
+        draft.putBack(unconfirmed: [.text("ab"), .returnKey, .text("cd")])
+        let (router, _, remote) = makeRouter(); remote.acceptsFirst = 1
+        XCTAssertEqual(router.route(.sendDraft, mode: .remote, transmit: .draft, ready: true, draft: &draft),
+                       .draftSendStopped(sent: 1, kept: 2))
+        XCTAssertEqual(draft.text, "\ncd")
+        XCTAssertTrue(draft.needsCheck)
+        remote.acceptsFirst = .max
+        XCTAssertEqual(router.route(.sendDraft, mode: .remote, transmit: .draft, ready: true, draft: &draft), .draftSent(2))
+        XCTAssertTrue(draft.isEmpty)
+        XCTAssertFalse(draft.needsCheck)
+    }
+
     func testSendDraftRefusedAtOnceKeepsTheWholeDraft() {
         var draft = DraftBuffer(); _ = draft.insert("hi")
         let (router, _, remote) = makeRouter(); remote.acceptsFirst = 0
