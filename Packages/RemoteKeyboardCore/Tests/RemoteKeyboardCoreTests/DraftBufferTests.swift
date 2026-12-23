@@ -24,6 +24,72 @@ final class DraftBufferTests: XCTestCase {
         XCTAssertTrue(draft.isEmpty); XCTAssertEqual(draft.cursor, 0)
     }
 
+    func testPutBackIntoAnEmptyDraftRestoresTheTextAndAsksForACheck() {
+        var draft = DraftBuffer()
+        XCTAssertFalse(draft.needsCheck)
+        draft.putBack(unconfirmed: [.returnKey, .text("cd")])
+        XCTAssertEqual(draft.text, "\ncd")
+        XCTAssertEqual(draft.cursor, 3)
+        XCTAssertTrue(draft.needsCheck)
+    }
+
+    func testPutBackGoesBeforeNewerTextAndKeepsTheCursorPlace() {
+        var draft = DraftBuffer()
+        _ = draft.insert("xyz")
+        draft.moveCursor(to: 1)
+        draft.putBack(unconfirmed: [.text("ab"), .returnKey])
+        XCTAssertEqual(draft.text, "ab\nxyz")
+        XCTAssertEqual(draft.cursor, 4)
+        XCTAssertEqual(draft.textAfterCursor, "yz")
+    }
+
+    func testPutBackMayPassTheCapWithoutLosingText() {
+        var draft = DraftBuffer()
+        let newer = String(repeating: "b", count: 600), older = String(repeating: "a", count: 600)
+        XCTAssertTrue(draft.insert(newer))
+        draft.putBack(unconfirmed: [.text(older)])
+        XCTAssertEqual(draft.text.count, 1_200)
+        XCTAssertEqual(draft.cursor, 1_200)
+        XCTAssertFalse(draft.insert("c"))
+        XCTAssertEqual(draft.takeEvents(), [.text(older + newer)])
+    }
+
+    func testNeedsCheckEndsWhenTheDraftIsEmptied() {
+        var draft = DraftBuffer()
+        draft.putBack(unconfirmed: [.text("a")])
+        XCTAssertTrue(draft.insert("b"))
+        XCTAssertTrue(draft.needsCheck)
+        draft.deleteBackward()
+        XCTAssertTrue(draft.needsCheck)
+        draft.deleteBackward()
+        XCTAssertTrue(draft.isEmpty)
+        XCTAssertFalse(draft.needsCheck)
+
+        var sent = DraftBuffer()
+        sent.putBack(unconfirmed: [.text("a")])
+        _ = sent.takeEvents()
+        XCTAssertFalse(sent.needsCheck)
+    }
+
+    func testPutBackOfNothingChangesNothing() {
+        var draft = DraftBuffer()
+        _ = draft.insert("x")
+        let original = draft
+        draft.putBack(unconfirmed: [])
+        draft.putBack(unconfirmed: [.backspace])
+        XCTAssertEqual(draft, original)
+        XCTAssertFalse(draft.needsCheck)
+    }
+
+    func testKeepUnsentKeepsNeedsCheck() {
+        var draft = DraftBuffer()
+        draft.putBack(unconfirmed: [.text("a")])
+        draft.keepUnsent([.text("b")])
+        XCTAssertTrue(draft.needsCheck)
+        draft.keepUnsent([])
+        XCTAssertFalse(draft.needsCheck)
+    }
+
     func testFitsInOneEvent() {
         XCTAssertTrue(DraftBuffer.fitsInOneEvent(""))
         let exactly2000 = "\u{00E9}" + String(repeating: "\u{0301}", count: 999)   // one Character: 2 + 999 * 2 bytes

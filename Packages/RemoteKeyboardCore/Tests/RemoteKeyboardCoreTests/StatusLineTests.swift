@@ -161,6 +161,58 @@ final class StatusLineTests: XCTestCase {
         XCTAssertEqual(StatusLine.text(mode: .remote, link: .connected, receiver: status(), connectedMs: 90), "Mac → TextEdit (90 ms)")
     }
 
+    // MARK: Draft put back after a lost link
+
+    private func checking(
+        _ link: KeyboardLinkState = .connected, mode: KeyboardMode = .remote, receiver: ReceiverStatus? = nil,
+        paired: Bool = true, note: String? = nil, needsCheck: Bool
+    ) -> StatusLine.Display? {
+        StatusLine.display(
+            mode: mode, link: link, receiver: receiver, paired: paired, note: note, draftNeedsCheck: needsCheck)
+    }
+
+    func testDisplayAsksToCheckTheDraftInPlaceOfConnected() {
+        let host = HostIdentity(id: Data(repeating: 7, count: 16), name: "書房的 Mac", platform: .mac)
+        let shown = StatusLine.display(
+            mode: .remote, link: .connected, receiver: status(), paired: true, note: nil, host: host, hostCount: 2,
+            draftNeedsCheck: true)
+        XCTAssertEqual(shown, .init(text: "請核對草稿", tone: .problem, title: "書房的 Mac", switchesHost: true))
+    }
+
+    func testDraftCheckYieldsToEveryOtherState() {
+        // Not paired.
+        XCTAssertEqual(
+            checking(receiver: status(), paired: false, needsCheck: true),
+            checking(receiver: status(), paired: false, needsCheck: false))
+        // A note.
+        XCTAssertEqual(
+            checking(receiver: status(), note: "Mac 輸入失敗", needsCheck: true),
+            checking(receiver: status(), note: "Mac 輸入失敗", needsCheck: false))
+        // Not authorized.
+        let untrusted = ReceiverStatus(ready: false, appName: "Finder", focusEpoch: 2, trusted: false)
+        XCTAssertEqual(checking(receiver: untrusted, needsCheck: true), checking(receiver: untrusted, needsCheck: false))
+        // Password field.
+        XCTAssertEqual(checking(receiver: blocked(), needsCheck: true), checking(receiver: blocked(), needsCheck: false))
+        // Not connected.
+        for link in [KeyboardLinkState.idle, .advertising, .publishing] {
+            XCTAssertEqual(
+                checking(link, receiver: status(), needsCheck: true),
+                checking(link, receiver: status(), needsCheck: false))
+        }
+        // Local mode, without and with a note.
+        XCTAssertEqual(
+            checking(mode: .local, receiver: status(), needsCheck: true),
+            checking(mode: .local, receiver: status(), needsCheck: false))
+        XCTAssertEqual(
+            checking(mode: .local, note: "2 個按鍵未確認是否送達", needsCheck: true),
+            checking(mode: .local, note: "2 個按鍵未確認是否送達", needsCheck: false))
+    }
+
+    func testUnconfirmedDraftNote() {
+        XCTAssertEqual(StatusLine.unconfirmedDraftNote, "草稿可能已輸入，請先核對")
+        XCTAssertEqual(StatusLine.checkDraftText, "請核對草稿")
+    }
+
     // MARK: Input blocked (password field, secure input, locked screen)
 
     private func blocked(app: String? = "Safari") -> ReceiverStatus {

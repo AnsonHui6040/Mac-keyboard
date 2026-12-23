@@ -21,7 +21,7 @@ final class EventSenderTests: XCTestCase {
         XCTAssertNil(probe.focusEpoch)
         XCTAssertEqual(probe.seq, 1)
         XCTAssertEqual(s.pendingCount, 0, "a probe never shows up as an unconfirmed key")
-        XCTAssertEqual(s.linkLost(), 0)
+        XCTAssertEqual(s.linkLost().count, 0)
     }
 
     func testMissingEpochStaysMissing() {
@@ -35,9 +35,9 @@ final class EventSenderTests: XCTestCase {
         XCTAssertEqual(s.pendingCount, 3)
         s.acknowledged(Ack(eventId: a.eventId, result: .posted))
         XCTAssertEqual(s.pendingCount, 2)
-        XCTAssertEqual(s.linkLost(), 2)
+        XCTAssertEqual(s.linkLost().count, 2)
         XCTAssertEqual(s.pendingCount, 0)
-        XCTAssertEqual(s.linkLost(), 0, "reporting twice does not double count")
+        XCTAssertEqual(s.linkLost().count, 0, "reporting twice does not double count")
     }
 
     func testAnyAckResultConfirmsDelivery() {
@@ -62,7 +62,7 @@ final class EventSenderTests: XCTestCase {
         var s = EventSender(sessionId: UUID())
         _ = s.make(.ping(shownAtMs: 1, connectedAtMs: 2), focusEpoch: nil)
         XCTAssertEqual(s.pendingCount, 0)
-        XCTAssertEqual(s.linkLost(), 0)
+        XCTAssertEqual(s.linkLost().count, 0)
     }
 
     func testUnsentEventIsForgottenAndItsSeqReused() {
@@ -79,6 +79,31 @@ final class EventSenderTests: XCTestCase {
         s.unsent(a)
         XCTAssertEqual(s.pendingCount, 1)
         XCTAssertEqual(s.make(.text("c"), focusEpoch: 1).seq, 3)
+    }
+
+    func testLinkLostReturnsUnansweredDraftEventsInOrder() {
+        var s = EventSender(sessionId: UUID())
+        let first = s.make(.text("one"), focusEpoch: 1, fromDraft: true)
+        _ = s.make(.returnKey, focusEpoch: 1, fromDraft: true)
+        _ = s.make(.text("x"), focusEpoch: 1)
+        _ = s.make(.text("two"), focusEpoch: 1, fromDraft: true)
+        s.acknowledged(Ack(eventId: first.eventId, result: .posted))
+        XCTAssertEqual(s.linkLost(), .init(count: 3, draft: [.returnKey, .text("two")]))
+        XCTAssertEqual(s.linkLost(), .init(count: 0, draft: []))
+    }
+
+    func testARefusedDraftEventIsNotReturned() {
+        var s = EventSender(sessionId: UUID())
+        let a = s.make(.text("a"), focusEpoch: 1, fromDraft: true)
+        s.acknowledged(Ack(eventId: a.eventId, result: .noFocus))
+        XCTAssertEqual(s.linkLost(), .init(count: 0, draft: []))
+    }
+
+    func testAnUnsentDraftEventIsNotReturned() {
+        var s = EventSender(sessionId: UUID())
+        let a = s.make(.text("a"), focusEpoch: 1, fromDraft: true)
+        s.unsent(a)
+        XCTAssertEqual(s.linkLost(), .init(count: 0, draft: []))
     }
 
     func testNewSenderStartsANewSession() {

@@ -12,9 +12,12 @@ private final class FakeRemoteSink: RemoteEventSink {
     var events: [EventKind] = []
     /// After this many events were accepted, `enqueue` refuses (returns false, records nothing).
     var acceptsFirst: Int = .max
-    func enqueue(_ kind: EventKind) -> Bool {
+    /// The `fromDraft` mark of each accepted event.
+    var fromDraft: [Bool] = []
+    func enqueue(_ kind: EventKind, fromDraft: Bool) -> Bool {
         guard events.count < acceptsFirst else { return false }
         events.append(kind)
+        self.fromDraft.append(fromDraft)
         return true
     }
 }
@@ -217,6 +220,24 @@ final class InputRouterTests: XCTestCase {
                        .draftSendStopped(sent: 1, kept: 2))
         XCTAssertEqual(remote.events, [.text("ab")])
         XCTAssertEqual(draft.text, "\ncd"); XCTAssertEqual(draft.cursor, 3)
+    }
+
+    func testOnlySendDraftMarksEventsAsDraft() {
+        var draft = DraftBuffer()
+        let (router, _, remote) = makeRouter()
+        _ = router.route(.character("a"), mode: .remote, transmit: .instant, ready: true, draft: &draft)
+        XCTAssertEqual(remote.fromDraft, [false])
+        _ = draft.insert("b\nc")
+        _ = router.route(.sendDraft, mode: .remote, transmit: .draft, ready: true, draft: &draft)
+        XCTAssertEqual(remote.fromDraft, [false, true, true, true])
+    }
+
+    func testDraftPutBackAfterAPartialSendIsWholeAgain() {
+        var draft = DraftBuffer(); _ = draft.insert("ab\ncd")
+        let (router, _, remote) = makeRouter(); remote.acceptsFirst = 1
+        _ = router.route(.sendDraft, mode: .remote, transmit: .draft, ready: true, draft: &draft)
+        draft.putBack(unconfirmed: [.text("ab")])
+        XCTAssertEqual(draft.text, "ab\ncd")
     }
 
     func testSendDraftRefusedAtOnceKeepsTheWholeDraft() {
