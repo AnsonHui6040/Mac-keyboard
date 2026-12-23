@@ -19,6 +19,8 @@ final class KeyboardBLEPeripheral: NSObject {
     private var onControl: ((ControlMessage) -> Void)?
     /// A short user-facing note, for example when a key could not be sent.
     private var onNote: ((String) -> Void)?
+    /// Draft events that were sent and never answered, oldest first; the owner puts their text back in its draft.
+    private var onUnconfirmedDraft: (([EventKind]) -> Void)?
     /// How the current Mac connection's handshake ended. For the setup checklist only.
     private var onHandshake: ((HandshakeOutcome) -> Void)?
 
@@ -561,6 +563,7 @@ final class KeyboardBLEPeripheral: NSObject {
         onStateChange: @escaping (KeyboardLinkState) -> Void,
         onControl: @escaping (ControlMessage) -> Void,
         onNote: @escaping (String) -> Void,
+        onUnconfirmedDraft: @escaping ([EventKind]) -> Void,
         onHandshake: ((HandshakeOutcome) -> Void)? = nil
     ) {
         let hadOwner = ownership.owner != nil
@@ -575,6 +578,7 @@ final class KeyboardBLEPeripheral: NSObject {
         self.onStateChange = onStateChange
         self.onControl = onControl
         self.onNote = onNote
+        self.onUnconfirmedDraft = onUnconfirmedDraft
         self.onHandshake = onHandshake
         // Without Full Access no CBPeripheralManager is created at all.
         if hasFullAccess && manager == nil {
@@ -619,6 +623,7 @@ final class KeyboardBLEPeripheral: NSObject {
         onStateChange = nil
         onControl = nil
         onNote = nil
+        onUnconfirmedDraft = nil
         onHandshake = nil
     }
 
@@ -707,10 +712,10 @@ final class KeyboardBLEPeripheral: NSObject {
     /// Encodes one semantic key and sends it, or queues it until the transmit queue has room.
     /// Only kind and length are logged.
     @discardableResult
-    func send(_ kind: EventKind) -> UUID? {
+    func send(_ kind: EventKind, fromDraft: Bool = false) -> UUID? {
         // Nothing leaves the phone before the Mac proved the pair key, and then only sealed.
         guard let central = subscribedCentral, let current = handshake, current.canSendEvents else { return nil }
-        let event = sender.make(kind, focusEpoch: latestStatus?.focusEpoch)
+        let event = sender.make(kind, focusEpoch: latestStatus?.focusEpoch, fromDraft: fromDraft)
         let frames: [Data]
         do {
             let message = try PeripheralCodec.encode(try current.sealEvent(event))
@@ -977,14 +982,20 @@ final class KeyboardBLEPeripheral: NSObject {
         sendPingIfDue()
     }
 
-    /// The connection ended (unsubscribed, Bluetooth off, or the keyboard went away). Keys without an ack are not
-    /// resent into a later connection, so the user is told how many may not have arrived.
+    /// The connection ended (unsubscribed, subscribed again, Bluetooth off, or the keyboard went away). Keys without an
+    /// ack are not resent into a later connection: draft text goes back to the owner's draft, otherwise the user is told
+    /// how many may not have arrived. Must not be reached from `send`, which runs while the owner's draft is being routed.
     private func reportLinkLost() {
         queue.removeAll()
         let unconfirmed = sender.linkLost()
-        guard unconfirmed > 0 else { return }
-        DiagnosticEvent.keysUnconfirmed(count: unconfirmed).log()
-        onNote?(StatusLine.unconfirmedText(unconfirmed))
+        guard unconfirmed.count > 0 else { return }
+        DiagnosticEvent.keysUnconfirmed(count: unconfirmed.count).log()
+        // The draft note wins over the count: it is the one that changes what the user does next.
+        if unconfirmed.draft.isEmpty {
+            onNote?(StatusLine.unconfirmedText(unconfirmed.count))
+        } else {
+            onUnconfirmedDraft?(unconfirmed.draft)
+        }
     }
 
     private func perform(_ effect: KeyboardLinkEffect) {
@@ -1108,6 +1119,9 @@ extension KeyboardBLEPeripheral: @preconcurrency CBPeripheralManagerDelegate {
             selected: selectedPair.map { (hostId: $0.host.id, pairKey: $0.pairKey) }, phoneNonce: Pairing.randomNonce())
         handshakeHostId = selectedPair?.host.id
         KeyboardLifecycleLog.note(.handshakeStarted)
+        // A repeat subscription leaves the link `connected`, so `feed` would not notice that the old connection's keys
+        // will never be answered. On a normal first subscription nothing is pending and this does nothing.
+        reportLinkLost()
         feed(.subscribed)
     }
 
@@ -1290,5 +1304,5 @@ extension KeyboardBLEPeripheral: @preconcurrency CBPeripheralManagerDelegate {
 extension KeyboardBLEPeripheral: @preconcurrency RemoteEventSink {
     /// `true` only when the event was sealed, framed and put in the notify queue.
     @discardableResult
-    func enqueue(_ kind: EventKind) -> Bool { send(kind) != nil }
+    func enqueue(_ kind: EventKind, fromDraft: Bool) -> Bool { send(kind, fromDraft: fromDraft) != nil }
 }

@@ -49,7 +49,7 @@ public struct InputRouter {
             let events = taken.takeEvents()
             var sent = 0
             for event in events {
-                guard remote.enqueue(event) else { break }
+                guard remote.enqueue(event, fromDraft: true) else { break }
                 sent += 1
             }
             if sent == events.count {
@@ -89,7 +89,7 @@ public struct InputRouter {
             guard case .backspace = key, !draft.isEmpty else { return .rejected }
         } else if transmit != .draft, draft.isEmpty {
             guard ready else { return .rejected }
-            guard remote.enqueue(key.eventKind) else { return .rejected }
+            guard remote.enqueue(key.eventKind, fromDraft: false) else { return .rejected }
             return .enqueuedRemote
         }
         switch key {

@@ -58,8 +58,10 @@ public protocol TextSink {
 public protocol RemoteEventSink {
     /// `true` when the event was handed to the send queue; `false` when nothing was sent (no link, not authenticated,
     /// encoding failed). A caller that needs to know whether the Mac can ever see the event must check it.
+    /// `fromDraft` marks an event made by sending the draft, so its text can go back into the draft if the link drops
+    /// before the Receiver answers. It has no default, so that no conformer drops it by accident.
     @discardableResult
-    func enqueue(_ kind: EventKind) -> Bool
+    func enqueue(_ kind: EventKind, fromDraft: Bool) -> Bool
 }
 
 public enum RouteOutcome: Equatable {

@@ -12,6 +12,9 @@ public struct DraftBuffer: Sendable, Equatable {
 
     public private(set) var text: String
     public private(set) var cursor: Int
+    /// The draft holds text that was sent but never answered, so the Mac may have typed it already. It lasts until the
+    /// draft is empty.
+    public private(set) var needsCheck = false
 
     public init() {
         text = ""
@@ -38,6 +41,7 @@ public struct DraftBuffer: Sendable, Equatable {
         let before = String(textBeforeCursor.dropLast())
         text = before + textAfterCursor
         cursor = before.count
+        if text.isEmpty { needsCheck = false }
     }
 
     public mutating func moveLeft() {
@@ -56,16 +60,34 @@ public struct DraftBuffer: Sendable, Equatable {
     /// Replaces the draft with the text of events that were taken but not delivered (`.text(s)` is `s`, `.returnKey` is
     /// a line break, anything else is ignored) and puts the cursor at the end.
     public mutating func keepUnsent(_ events: ArraySlice<EventKind>) {
-        var restored = ""
+        text = Self.joinedText(of: events)
+        cursor = text.count
+        if text.isEmpty { needsCheck = false }
+    }
+
+    /// Puts the text of sent but unanswered events back in front of the draft (it was typed earlier). The cursor keeps
+    /// its distance from the end. The result may pass `maxCharacters`: nothing the user typed is cut.
+    public mutating func putBack(unconfirmed events: [EventKind]) {
+        let restored = Self.joinedText(of: events[...])
+        guard !restored.isEmpty else { return }
+        let charactersAfterCursor = textAfterCursor.count
+        text = restored + text
+        // Characters can merge where the two texts meet, so the count is taken from the joined text.
+        cursor = max(0, text.count - charactersAfterCursor)
+        needsCheck = true
+    }
+
+    /// `.text(s)` is `s`, `.returnKey` is a line break, anything else is nothing.
+    private static func joinedText(of events: ArraySlice<EventKind>) -> String {
+        var joined = ""
         for event in events {
             switch event {
-            case .text(let s): restored += s
-            case .returnKey: restored += "\n"
+            case .text(let s): joined += s
+            case .returnKey: joined += "\n"
             default: break
             }
         }
-        text = restored
-        cursor = restored.count
+        return joined
     }
 
     /// Empties the draft and returns what to send: each line as `.text` events of at most `maxEventBytes` UTF-8 bytes
@@ -93,6 +115,7 @@ public struct DraftBuffer: Sendable, Equatable {
         flush()
         text = ""
         cursor = 0
+        needsCheck = false
         return events
     }
 }
