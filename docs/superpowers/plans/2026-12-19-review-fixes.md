@@ -23,7 +23,7 @@
 | P2 | Task 1、5、6 會改變 Windows／Linux 接收端行為（`rk-receiver`、`rk-inject`）。Anson 批准本計劃即視為同意動這三個 Task；不批准時跳過它們，其餘 Task 不受影響 | 交接守則：動 rk-win／rk-linux 前要先問 |
 | P3 | R1 的語義定為「每個點擊封包代表一次輕點，高 4 bit 是連擊序位」。Rust 每個左鍵 CLICK 只按放一次；`rk-inject` 的 `click(b, count)` 保留「重複 count 次」能力及其單元測試，只是 `App` 永遠傳 1 | 與 Mac `PointerInjector`（每包一組，序位寫入 clickState）一致；Windows／Linux 由 OS 依時間與位置自行判斷雙擊 |
 | P4 | R3：Mac 在途事件遇到連線世代改變時，尚未注入就放棄（不記錄去重、不回 ACK）；已注入則照常記錄去重，但不回 ACK | ACK 只在原連線有意義；用新連線的握手封裝舊事件的 ACK 是審查指出的風險 |
-| P5 | R2：草稿送出時逐段交給 `RemoteEventSink`，第一段被拒即停；被拒及之後的段落放回草稿（游標在末端），已交出的段落不回收、不重送 | 審查 §4 R2：「可確定未交的部分留在草稿，已交但沒有 ACK 的部分……禁止自動重發」 |
+| P5 | R2：草稿送出時逐段交給 `RemoteEventSink`，第一段被拒即停；被拒及之後的段落放回草稿（游標在末端），已交出的段落不自動重送。**2026-12-24 Anson 更改**：斷線時，已交出但沒有收到 ACK 的草稿段落也放回草稿，並提示可能已經輸入，由使用者核對後自行決定是否再送（Task 3B）；已有 ACK 的段落（包括被拒的回覆）不放回 | 審查 §4 R2：「可確定未交的部分留在草稿，已交但沒有 ACK 的部分……禁止自動重發」 |
 | P6 | R2-2：新 controller 接手「已驗證且可送事件」的連線時，sender 與 frame 佇列一起保留；連線不可送時兩者一起重置，並把被丟下的未答事件數寫入診斷 log | 半條訊息的剩餘幀被清掉，Mac 端只能等重組逾時；保留佇列才符合「延續同一 session」 |
 | P7 | R4 只處理 Windows 的逐字等待：等待改由 `App` 以計時器排程（`char_gap_ms` > 0 時逐個 Unicode scalar 注入），`WindowsInjector` 一律以 0 間隔建立。`char_gap_ms` 為 0（Linux 預設）時維持一次呼叫，不改 Linux 文字路徑 | Windows 預設 20 ms／字，2,000 bytes 的段落可佔住主迴圈逾 10 秒；Linux 已有段間 `stop` 檢查，貼上等待屬單段上限 |
 | P8 | R5 剪貼簿：貼上後先讀剪貼簿，內容仍是本次貼上的文字才還原或清除；已被換成其他內容（包括非文字）就不動。讀取失敗時沿用現行還原 | 避免覆寫使用者在貼上等待期間複製的新內容。保留非文字原內容需要新的 portal 能力，不在本計劃 |
@@ -312,6 +312,100 @@ git commit -m "fix(keyboard): sending a draft reports what was handed over and k
 
 ---
 
+### Task 3B: 斷線時未確認的草稿段落放回草稿（R2，Anson 2026-12-24 決定）
+
+遠端實機測試 3/3 次在送出草稿途中停止接收時，未到達 Mac 的段落消失：各段很快就全部進入藍牙佇列，草稿已清空。本 Task 與 Task 3 同在 PR #174。
+
+**Files:**
+- Modify: `Packages/RemoteKeyboardCore/Sources/RemoteKeyboardCore/Keyboard/{KeyAction,EventSender,DraftBuffer,InputRouter,StatusLine}.swift`
+- Modify: `iOS/RemoteKeyboardExtension/Bluetooth/KeyboardBLEPeripheral.swift`、`iOS/RemoteKeyboardExtension/KeyboardViewController.swift`
+- Test: `EventSenderTests.swift`、`DraftBufferTests.swift`、`InputRouterTests.swift`、`StatusLineTests.swift`
+- Modify: `docs/superpowers/verification/2026-12-19-review-fixes.md`
+
+**設計決定：**
+- 只有由「傳送」交出的草稿事件會放回。即時輸入的按鍵沿用現有「N 個按鍵未確認是否送達」。兩者同時未確認時只顯示草稿提示（它影響使用者下一步），log 的數量仍包括全部。
+- 任何 ACK 都算已處理，包括 `noFocus` 等拒收回覆，這些段落不放回（現有語義不變）。
+- 放回的文字插在目前草稿之前（它比較早輸入），游標與它後面文字的相對位置不變；草稿原本是空的就放末端。不加入使用者沒有輸入過的分隔或換行。
+- 放回後可超過 1,000 字上限，不截斷；超過時照舊不能再加字，可以刪除和送出。
+- 提示分兩段：斷線當下顯示 2 秒提示「草稿可能已輸入，請先核對」；重新連線後，狀態格以「請核對草稿」取代「已連接」，直到草稿清空（送出或刪光）。不加確認步驟，不自動重送。
+- 鍵盤關閉時放回的草稿與其他未送出的草稿一樣，只存在該 controller 的記憶體，隨它消失；新 controller 接手仍連線的 session 後才斷線，文字交給新 controller。
+- 重新訂閱（狀態一直是 `.connected`）也是新連線：`beginConnection` 要先結算舊連線未確認的事件。
+- log 不記文字，也不新增事件。
+
+**Interfaces:**
+- `RemoteEventSink.enqueue(_ kind: EventKind, fromDraft: Bool) -> Bool`（取代 `enqueue(_:)`，不提供預設值，避免 conformer 漏傳）。
+- `EventSender.make(_ kind: EventKind, focusEpoch: UInt64?, fromDraft: Bool = false) -> KeyboardEvent`
+- `EventSender.Unconfirmed: Equatable, Sendable { public let count: Int; public let draft: [EventKind] }`；`linkLost() -> Unconfirmed`（`count` 是全部未確認按鍵，`draft` 是其中的草稿事件，依交出次序；回報後兩者清空）。
+- `DraftBuffer.needsCheck: Bool`（`private(set)`）；`DraftBuffer.putBack(unconfirmed events: [EventKind])`（mutating）。`needsCheck` 在放回非空文字時為 `true`，草稿變空時為 `false`，其他編輯不改。
+- `StatusLine.unconfirmedDraftNote = "草稿可能已輸入，請先核對"`、`StatusLine.checkDraftText = "請核對草稿"`；`StatusLine.display(..., draftNeedsCheck: Bool = false)`。
+
+- [ ] **Step 1: 寫失敗測試**
+
+`EventSenderTests`（原有 `linkLost()` 斷言改為比較 `.count`）：
+
+```swift
+func testLinkLostReturnsUnansweredDraftEventsInOrder() {
+    var s = EventSender(sessionId: UUID())
+    let first = s.make(.text("one"), focusEpoch: 1, fromDraft: true)
+    _ = s.make(.returnKey, focusEpoch: 1, fromDraft: true)
+    _ = s.make(.text("x"), focusEpoch: 1)
+    _ = s.make(.text("two"), focusEpoch: 1, fromDraft: true)
+    s.acknowledged(Ack(eventId: first.eventId, result: .posted))
+    XCTAssertEqual(s.linkLost(), .init(count: 3, draft: [.returnKey, .text("two")]))
+    XCTAssertEqual(s.linkLost(), .init(count: 0, draft: []))
+}
+func testARefusedDraftEventIsNotReturned()      // ack .noFocus → linkLost() == .init(count: 0, draft: [])
+func testAnUnsentDraftEventIsNotReturned()      // unsent(event) → linkLost() == .init(count: 0, draft: [])
+```
+
+`DraftBufferTests`：
+
+```swift
+func testPutBackIntoAnEmptyDraftRestoresTheTextAndAsksForACheck()
+    // [.returnKey, .text("cd")] → text "\ncd"、cursor 3、needsCheck true
+func testPutBackGoesBeforeNewerTextAndKeepsTheCursorPlace()
+    // 草稿 "xyz"、cursor 1，放回 [.text("ab"), .returnKey] → text "ab\nxyz"、cursor 4
+func testPutBackMayPassTheCapWithoutLosingText()
+    // 草稿 600 個 "b"，放回 600 個 "a" → 1,200 字；insert("c") 為 false；takeEvents() 接回原文
+func testNeedsCheckEndsWhenTheDraftIsEmptied()
+    // 放回 "a" 後 insert("b") 仍 true；deleteBackward 兩次後 false；另一份放回後 takeEvents() → false
+func testPutBackOfNothingChangesNothing()       // [] 與 [.backspace] → 與原草稿相等、needsCheck false
+func testKeepUnsentKeepsNeedsCheck()            // 放回後 keepUnsent(非空) 仍 true；keepUnsent(空) → false
+```
+
+`InputRouterTests`（`FakeRemoteSink` 加 `var fromDraft: [Bool]`）：
+
+```swift
+func testOnlySendDraftMarksEventsAsDraft()
+    // 即時 "a" → [false]；草稿 "b\nc" 送出 → [false, true, true, true]
+func testDraftPutBackAfterAPartialSendIsWholeAgain()
+    // "ab\ncd"，acceptsFirst = 1，送出後 putBack([.text("ab")]) → text "ab\ncd"
+```
+
+`StatusLineTests`：
+
+```swift
+func testDisplayAsksToCheckTheDraftInPlaceOfConnected()
+    // connected＋draftNeedsCheck → text "請核對草稿"、tone .problem，保留 title 與 switchesHost
+func testDraftCheckYieldsToEveryOtherState()
+    // 未配對、note、未授權、密碼欄、未連接、Local 模式：與 draftNeedsCheck: false 的結果相同
+func testUnconfirmedDraftNote()                 // 兩個常數的字面值
+```
+
+- [ ] **Step 2: 跑測試確認失敗**（`swift test --package-path Packages/RemoteKeyboardCore --filter "EventSenderTests|DraftBufferTests|InputRouterTests|StatusLineTests"`；預期編譯失敗）
+- [ ] **Step 3: 實作 Core**
+- [ ] **Step 4: 接到 iOS**
+  - `send(_:fromDraft: Bool = false)`；`enqueue(_:fromDraft:)` 與 `ProbingRemoteSink` 傳遞。
+  - `appear(...)` 加 `onUnconfirmedDraft: @escaping ([EventKind]) -> Void`，與其他 callback 同時設定與清除。
+  - `reportLinkLost()`：`count` 為 0 即返回；log 全部數量；`draft` 非空 → `onUnconfirmedDraft`，否則 → `onNote(unconfirmedText(count))`。
+  - `beginConnection`：在新 handshake 建立之後、`feed(.subscribed)` 之前呼叫 `reportLinkLost()`。
+  - controller 收到後 `draft.putBack(unconfirmed:)` 並 `showNote(StatusLine.unconfirmedDraftNote)`；`refreshStatus` 傳 `draftNeedsCheck`；`.cycleHost` 後草稿需要核對時不清除提示。
+  - `reportLinkLost()` 不得在 `router.route(..., draft: &draft)` 執行期間同步觸發（`draft` 的獨佔存取）。
+- [ ] **Step 5: 跑測試確認通過**（`scripts/test-all.sh --only core`、`--only ios`）
+- [ ] **Step 6: 驗收紀錄**；遠端實機重做「三行草稿、第一行處理途中停止接收」3 次：未到達 Mac 的文字必須在草稿內、有提示、沒有自動補送。
+
+---
+
 ### Task 4: owner 交接時延續佇列（R2-2）
 
 **Files:**
@@ -324,7 +418,7 @@ git commit -m "fix(keyboard): sending a draft reports what was handed over and k
 - Consumes: `EventSender`、`NotifyQueue`。
 - Produces:
   - `public struct OutboundSession: Sendable { public var sender: EventSender; public var queue: NotifyQueue; public init() }`
-  - `public mutating func handOver(linkCanSendEvents: Bool) -> Int`：`true` → 什麼都不變，回 0；`false` → 新 `EventSender(sessionId: UUID())`、清空 `queue`，回被丟下的未答事件數（舊 sender 的 `linkLost()`）。
+  - `public mutating func handOver(linkCanSendEvents: Bool) -> Int`：`true` → 什麼都不變，回 0；`false` → 新 `EventSender(sessionId: UUID())`、清空 `queue`，回被丟下的未答事件數（舊 sender 的 `linkLost().count`；草稿段落在連線離開 `.connected` 或重新訂閱時已由 Task 3B 交還，這裡不再處理）。
 
 - [ ] **Step 1: 寫失敗測試**
 
