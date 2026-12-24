@@ -18,10 +18,11 @@ protocol PairingStoring: AnyObject {
     func loadPhones() -> [PairedPhone]
     /// When each stored phone was added, by phone id. A phone without a date is left out.
     func loadAddedDates() -> [Data: Date]
-    /// Stores a phone. One with the same id is replaced and keeps its place; a ninth phone throws `.full`.
+    /// Stores a phone. One with the same id is replaced and keeps its place; a ninth phone throws `.full`. When replacing a
+    /// phone fails, its old key still works.
     func save(_ phone: PairedPhone) throws
-    /// Removing a phone that is not there is not an error.
-    func delete(phoneId: Data)
+    /// True when nothing of the phone is stored afterwards; removing a phone that is not there is not an error.
+    @discardableResult func delete(phoneId: Data) -> Bool
     /// Removes the pair key of protocol v3, which cannot be used any more (docs/protocol/v4.md §10).
     func removeLegacyKey()
 }
@@ -45,6 +46,9 @@ enum PairingStoreError: Error, Equatable {
 ///     phones/<phone id, hex>.json     the phone: id, name, platform, and when it was added (for the order)
 ///
 /// A phone counts only when both of its files are there and agree. Keys are never logged.
+///
+/// Every file is written under a temporary name (`.<file name>.<UUID>.tmp`) and renamed into place. A crash can leave such a
+/// file behind, and it can hold a key, so a new store removes the ones it finds.
 ///
 /// Why files and not the Keychain: the release build is ad-hoc signed, so every build has a new code signature, and the Keychain
 /// ties an item to the signature of its creator (access list and partition list). A newer build could neither delete nor silently
@@ -90,6 +94,7 @@ final class MacPairingStore: PairingStoring {
     ) {
         self.directory = directory
         self.legacyKeychainService = legacyKeychainService
+        removeStagedLeftovers()
     }
 
     private var hostFile: URL { directory.appendingPathComponent(Self.hostFileName) }
@@ -179,6 +184,11 @@ final class MacPairingStore: PairingStoring {
         return dates
     }
 
+    /// A new and a replaced phone are stored in the same order: the key is staged, the record is written, and the rename of the
+    /// key is the one commit point. A new phone also has a leftover key of its id removed, after the staging and before the
+    /// record. A failure leaves nothing staged. A new phone then leaves no record either, unless the leftover key could not be
+    /// removed, which leaves the files as they were. A replaced phone keeps its old key and still loads, though after a failed
+    /// rename of the key its record may already hold the new name.
     func save(_ phone: PairedPhone) throws {
         let existing = loadPhones()
         let replacing = existing.contains { $0.identity.id == phone.identity.id }
@@ -190,19 +200,33 @@ final class MacPairingStore: PairingStoring {
         let added = replacing ? (previousAdded(phone.identity.id) ?? 0) : Date().timeIntervalSince1970 * 1000
         let record = PhoneRecord(id: phone.identity.id, name: phone.identity.name, platform: phone.identity.platform, added: added)
         guard let json = try? JSONEncoder().encode(record) else { throw PairingStoreError.file("encode") }
-        try writeAtomically(key, to: keyFile(phone.identity.id), directory: phonesDirectory)
+        let keyTarget = keyFile(phone.identity.id)
+        let recordTarget = recordFile(phone.identity.id)
+        // Nothing is removed before the new key is safely on disk: `loadPhones` also leaves out a phone whose files cannot be
+        // read for a moment (no file descriptor left), which then looks new here.
+        let stagedKey = try stage(key, for: keyTarget, directory: phonesDirectory)
+        var removesRecordOnFailure = false
         do {
-            try writeAtomically(json, to: recordFile(phone.identity.id), directory: phonesDirectory)
+            // A key left without its record (a removal that half failed) goes before the record is written: next to the new
+            // record it would bring the removed phone back if this save stopped half way.
+            if !replacing, !removeFile(keyTarget) { try fail("remove leftover key") }
+            removesRecordOnFailure = !replacing
+            try writeAtomically(json, to: recordTarget, directory: phonesDirectory)
+            try commit(stagedKey, to: keyTarget)
         } catch {
-            // A phone is stored in full or not at all; the key of a new phone must not stay behind without its record.
-            if !replacing { unlink(keyFile(phone.identity.id).path) }
+            unlink(stagedKey.path)
+            // A new phone is stored in full or not at all.
+            if removesRecordOnFailure { unlink(recordTarget.path) }
             throw error
         }
     }
 
-    func delete(phoneId: Data) {
-        unlink(keyFile(phoneId).path)
-        unlink(recordFile(phoneId).path)
+    /// Both files are tried, the key first, whatever happens to the other.
+    @discardableResult
+    func delete(phoneId: Data) -> Bool {
+        let keyGone = removeFile(keyFile(phoneId))
+        let recordGone = removeFile(recordFile(phoneId))
+        return keyGone && recordGone
     }
 
     private func previousAdded(_ id: Data) -> Double? {
@@ -251,24 +275,76 @@ final class MacPairingStore: PairingStoring {
         guard chmod(url.path, 0o700) == 0 else { try fail("chmod directory") }
     }
 
-    /// The temporary file is created 0600 in the target's directory, so the rename is atomic and the content is never readable by
-    /// others, even briefly. O_EXCL | O_NOFOLLOW refuse a pre-planted path.
+    /// True when there is no file at `url` afterwards.
+    private func removeFile(_ url: URL) -> Bool {
+        unlink(url.path) == 0 || errno == ENOENT
+    }
+
     private func writeAtomically(_ bytes: Data, to target: URL, directory: URL) throws {
+        try commit(try stage(bytes, for: target, directory: directory), to: target)
+    }
+
+    /// Writes `bytes` to a new temporary file in the target's directory and returns it; `commit` puts it in place. The file is
+    /// created 0600, so the content is never readable by others, even briefly. O_EXCL | O_NOFOLLOW refuse a pre-planted path.
+    private func stage(_ bytes: Data, for target: URL, directory: URL) throws -> URL {
         try makeDirectory(directory)
         let temporary = directory.appendingPathComponent(".\(target.lastPathComponent).\(UUID().uuidString).tmp")
         let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { try fail("create temporary file") }
-        var committed = false
+        var staged = false
         defer {
             close(fd)
-            if !committed { unlink(temporary.path) }
+            if !staged { unlink(temporary.path) }
         }
         let array = [UInt8](bytes)
         guard fchmod(fd, 0o600) == 0 else { try fail("chmod file") }
         guard write(fd, array, array.count) == array.count else { try fail("write") }
         guard fsync(fd) == 0 else { try fail("fsync") }
-        guard rename(temporary.path, target.path) == 0 else { try fail("rename") }
-        committed = true
+        staged = true
+        return temporary
+    }
+
+    /// Renames a staged file over its target, which is atomic because both are in one directory. The staged file is removed
+    /// when that fails.
+    private func commit(_ staged: URL, to target: URL) throws {
+        guard rename(staged.path, target.path) == 0 else {
+            let code = errno
+            unlink(staged.path)
+            throw PairingStoreError.file("rename: errno \(code)")
+        }
+    }
+
+    /// Removes the temporary files of `stage` that a crash left behind. Nothing is created, and a symlink in place of a
+    /// directory is not followed. A second running copy of the app could remove a file that the first is about to commit; that
+    /// save then throws and the old key stays.
+    private func removeStagedLeftovers() {
+        guard isRealDirectory(directory) else { return }
+        removeStagedFiles(in: directory) { $0 == Self.hostFileName }
+        guard isRealDirectory(phonesDirectory) else { return }
+        removeStagedFiles(in: phonesDirectory) { target in
+            let parts = target.split(separator: ".", omittingEmptySubsequences: false)
+            return parts.count == 2 && parts[0].count == 2 * IdentityName.idLength
+                && parts[0].allSatisfy { "0123456789abcdef".contains($0) } && (parts[1] == "key" || parts[1] == "json")
+        }
+    }
+
+    private func isRealDirectory(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
+    }
+
+    /// Removes the regular files named `.<target>.<UUID>.tmp` whose target `isOurs`.
+    private func removeStagedFiles(in folder: URL, isOurs: (String) -> Bool) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
+        for file in names where file.hasPrefix(".") && file.hasSuffix(".tmp") {
+            let stem = file.dropFirst().dropLast(".tmp".count)
+            guard let dot = stem.lastIndex(of: "."), UUID(uuidString: String(stem[stem.index(after: dot)...])) != nil,
+                  isOurs(String(stem[..<dot])) else { continue }
+            let path = folder.appendingPathComponent(file).path
+            var info = stat()
+            guard lstat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { continue }
+            unlink(path)
+        }
     }
 
     private func fail(_ step: String) throws -> Never {

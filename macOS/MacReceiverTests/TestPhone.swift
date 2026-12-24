@@ -46,6 +46,7 @@ final class FakePairingStore: PairingStoring {
     private(set) var saves = 0
     private(set) var legacyRemovals = 0
     var failSave = false
+    var failDelete = false
 
     init(host: HostIdentity = TestIdentity.host, phones: [PairedPhone] = []) {
         self.host = host
@@ -68,7 +69,11 @@ final class FakePairingStore: PairingStoring {
         saves += 1
     }
 
-    func delete(phoneId: Data) { phones.removeAll { $0.identity.id == phoneId } }
+    @discardableResult func delete(phoneId: Data) -> Bool {
+        if failDelete { return false }
+        phones.removeAll { $0.identity.id == phoneId }
+        return true
+    }
     func removeLegacyKey() { legacyRemovals += 1 }
 }
 

@@ -27,7 +27,7 @@ iPhone 與電腦在同一個 Wi-Fi 網路時，觸控板的游標資料（移動
 | Mac | 區域網路 | 經 Wi-Fi 接收游標資料 |
 | Linux | 遠端桌面 | 把文字與游標動作送到桌面，第一次執行時由系統詢問 |
 
-配對金鑰不會傳給開發者。iPhone 上的金鑰存放在鑰匙圈，不會隨備份搬到另一部 iPhone。Mac 上的金鑰存放在 `~/Library/Application Support/RemoteKeyboardReceiver/pair-key`，只有你的 macOS 使用者帳號能讀取；以同一個帳號執行的其他程式也讀得到這個檔案，所以不要在 Mac 上執行來源不明的程式。Windows 上的金鑰存放在目前使用者的「認證管理員」，Linux 上的金鑰存放在 GNOME 鑰匙圈，同樣只要以你的帳號執行的程式都可能讀到。
+配對金鑰不會傳給開發者。iPhone 上的金鑰存放在鑰匙圈，不會隨備份搬到另一部 iPhone。Mac 上的金鑰以檔案存放，每部 iPhone 一組，放在 `~/Library/Application Support/RemoteKeyboardReceiver/phones/`，只有你的 macOS 使用者帳號能讀取；以同一個帳號執行的其他程式也讀得到這些檔案，所以不要在 Mac 上執行來源不明的程式。Windows 上的金鑰存放在目前使用者的「認證管理員」，Linux 上的金鑰存放在 Secret Service（例如 GNOME 鑰匙圈）；沒有可用的 Secret Service 時，改存在只有你的帳號能讀取的檔案，預設是 `~/.local/share/remote-keyboard/phones.json`。這兩個平台同樣只要以你的帳號執行的程式都可能讀到。
 
 ## 聽寫
 

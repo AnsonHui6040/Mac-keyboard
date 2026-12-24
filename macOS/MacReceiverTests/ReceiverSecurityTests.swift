@@ -952,6 +952,23 @@ final class ReceiverSecurityTests: XCTestCase {
         XCTAssertEqual(rig.newWrites().count, 0)
     }
 
+    func testAPhoneThatCannotBeDeletedStaysListedAndIsStillDisconnected() throws {
+        let rig = SecurityRig(pairKey: key)
+        let phone = TestPhone(pairKey: key)
+        rig.connect()
+        try rig.authenticate(phone)
+        rig.answerOutstandingWrites()
+        _ = rig.newWrites()
+        rig.store.failDelete = true
+        rig.security.removePhone(id: TestIdentity.phone().id)
+        XCTAssertEqual(rig.security.phones, [TestIdentity.phone()], "the list shows what the store really holds")
+        XCTAssertTrue(rig.security.isPaired)
+        XCTAssertFalse(rig.security.isAuthenticated)
+        XCTAssertNil(rig.security.connectedPhoneName)
+        rig.answerOutstandingWrites()
+        XCTAssertEqual(rig.cancels, [rig.peripheral])
+    }
+
     func testRevokedPhoneCannotAuthenticateAgain() throws {
         let rig = SecurityRig(pairKey: key)
         let phone = TestPhone(pairKey: key)

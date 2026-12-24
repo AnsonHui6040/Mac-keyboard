@@ -49,14 +49,16 @@ enum PairingStore {
 
     // MARK: Pair keys (Keychain)
 
-    /// Replaces the stored key of `hostId`. `errSecSuccess` when stored.
+    /// Stores the key of `hostId`, replacing one in place. `errSecSuccess` when stored; a failure leaves the old key in place.
     static func savePairKey(_ key: SymmetricKey, hostId: Data) -> OSStatus {
-        let account = account(hostId: hostId)
-        _ = SecItemDelete(baseQuery(account: account) as CFDictionary)
-        var query = baseQuery(account: account)
-        query[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(query as CFDictionary, nil)
+        let query = baseQuery(account: account(hostId: hostId))
+        let attributes: [String: Any] = [
+            kSecValueData as String: key.withUnsafeBytes { Data($0) },
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        guard status == errSecItemNotFound else { return status }
+        return SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
     }
 
     /// The stored key of `hostId`, or `nil` when there is none (or it cannot be read, as in an Extension without Full Access).
