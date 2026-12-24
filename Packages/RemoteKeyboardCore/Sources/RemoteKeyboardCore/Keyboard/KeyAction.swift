@@ -56,7 +56,12 @@ public protocol TextSink {
 }
 
 public protocol RemoteEventSink {
-    func enqueue(_ kind: EventKind)
+    /// `true` when the event was handed to the send queue; `false` when nothing was sent (no link, not authenticated,
+    /// encoding failed). A caller that needs to know whether the Mac can ever see the event must check it.
+    /// `fromDraft` marks an event made by sending the draft, so its text can go back into the draft if the link drops
+    /// before the Receiver answers. It has no default, so that no conformer drops it by accident.
+    @discardableResult
+    func enqueue(_ kind: EventKind, fromDraft: Bool) -> Bool
 }
 
 public enum RouteOutcome: Equatable {
@@ -76,6 +81,11 @@ public enum RouteOutcome: Equatable {
     case draftSent(Int)
     /// An insert into the draft was refused at the character cap; the draft is unchanged.
     case draftFull
+    /// Sending the draft stopped at the first event the sink refused. `sent` events were handed over (and are not taken
+    /// back); the other `kept` events went back into the draft with the cursor at the end.
+    case draftSendStopped(sent: Int, kept: Int)
+    /// A character to insert is on its own longer than one event may be (`DraftBuffer.maxEventBytes`); nothing changed.
+    case characterTooLarge
     /// The key had no effect: sending an empty or not-ready draft, or a draft key pressed in Local mode.
     case rejected
 }

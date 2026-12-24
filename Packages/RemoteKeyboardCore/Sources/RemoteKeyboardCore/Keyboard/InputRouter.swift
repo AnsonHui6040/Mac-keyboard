@@ -44,10 +44,30 @@ public struct InputRouter {
             return .draftEdited
         case .sendDraft:
             guard mode == .remote, ready, !draft.isEmpty else { return .rejected }
-            let events = draft.takeEvents()
-            for event in events { remote.enqueue(event) }
-            return .draftSent(events.count)
+            // Work on a copy: the draft is only emptied once every event was handed over.
+            var taken = draft
+            let events = taken.takeEvents()
+            var sent = 0
+            for event in events {
+                guard remote.enqueue(event, fromDraft: true) else { break }
+                sent += 1
+            }
+            if sent == events.count {
+                draft = taken
+                return .draftSent(sent)
+            }
+            // Nothing left the keyboard: leave the draft exactly as it was (cursor included).
+            if sent > 0 { draft.keepUnsent(events[sent...]) }
+            return .draftSendStopped(sent: sent, kept: events.count - sent)
         case .character(let text):
+            if mode == .remote, !DraftBuffer.fitsInOneEvent(text) { return .characterTooLarge }
+            // Combining text can merge with the Characters beside the insertion point into one grapheme that no
+            // longer fits an event. Only the draft path inserts (instant mode sends each key on its own). A full
+            // draft is left to `type`, which reports `.draftFull` as before.
+            if mode == .remote, !blocked, transmit == .draft || !draft.isEmpty {
+                var probe = draft
+                if probe.insert(text), !DraftBuffer.fitsInOneEvent(probe.text) { return .characterTooLarge }
+            }
             return type(.text(text), mode: mode, transmit: transmit, ready: ready, blocked: blocked, draft: &draft)
         case .space:
             return type(.text(" "), mode: mode, transmit: transmit, ready: ready, blocked: blocked, draft: &draft)
@@ -69,7 +89,7 @@ public struct InputRouter {
             guard case .backspace = key, !draft.isEmpty else { return .rejected }
         } else if transmit != .draft, draft.isEmpty {
             guard ready else { return .rejected }
-            remote.enqueue(key.eventKind)
+            guard remote.enqueue(key.eventKind, fromDraft: false) else { return .rejected }
             return .enqueuedRemote
         }
         switch key {

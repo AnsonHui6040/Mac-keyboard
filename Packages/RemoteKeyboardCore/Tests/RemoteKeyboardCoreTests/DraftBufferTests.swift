@@ -2,6 +2,128 @@ import XCTest
 @testable import RemoteKeyboardCore
 
 final class DraftBufferTests: XCTestCase {
+    func testKeepUnsentRestoresTakenTextExactly() {
+        // Line breaks, an emoji and 700 emoji (2,800 bytes) that takeEvents() cuts into two .text events.
+        let original = "ab\n🙂\n" + String(repeating: "😀", count: 700) + "\n\nz"
+        var draft = DraftBuffer()
+        XCTAssertTrue(draft.insert(original))
+        let events = draft.takeEvents()
+        XCTAssertGreaterThan(events.filter { if case .text = $0 { return true } else { return false } }.count, 4)
+        draft.keepUnsent(events[...])
+        XCTAssertEqual(draft.text, original)
+        XCTAssertEqual(draft.cursor, original.count)
+    }
+
+    func testKeepUnsentTakesOnlyTheGivenSliceAndIgnoresOtherKinds() {
+        var draft = DraftBuffer()
+        let events: [EventKind] = [.text("a"), .backspace, .returnKey, .text("b")]
+        draft.keepUnsent(events[1...])
+        XCTAssertEqual(draft.text, "\nb")
+        XCTAssertEqual(draft.cursor, 2)
+        draft.keepUnsent(events[0..<0])
+        XCTAssertTrue(draft.isEmpty); XCTAssertEqual(draft.cursor, 0)
+    }
+
+    func testPutBackIntoAnEmptyDraftRestoresTheTextAndAsksForACheck() {
+        var draft = DraftBuffer()
+        XCTAssertFalse(draft.needsCheck)
+        draft.putBack(unconfirmed: [.returnKey, .text("cd")])
+        XCTAssertEqual(draft.text, "\ncd")
+        XCTAssertEqual(draft.cursor, 3)
+        XCTAssertTrue(draft.needsCheck)
+    }
+
+    func testPutBackGoesBeforeNewerTextAndKeepsTheCursorPlace() {
+        var draft = DraftBuffer()
+        _ = draft.insert("xyz")
+        draft.moveCursor(to: 1)
+        draft.putBack(unconfirmed: [.text("ab"), .returnKey])
+        XCTAssertEqual(draft.text, "ab\nxyz")
+        XCTAssertEqual(draft.cursor, 4)
+        XCTAssertEqual(draft.textAfterCursor, "yz")
+    }
+
+    func testPutBackKeepsTheCursorInRangeWhenCharactersMergeAtTheJoin() {
+        // A lone combining mark is a Character of its own until text is put in front of it.
+        var atEnd = DraftBuffer()
+        XCTAssertTrue(atEnd.insert("\u{301}x"))
+        XCTAssertEqual(atEnd.cursor, 2)
+        atEnd.putBack(unconfirmed: [.text("e")])
+        XCTAssertEqual(atEnd.text, "e\u{301}x")
+        XCTAssertEqual(atEnd.text.count, 2)
+        XCTAssertEqual(atEnd.cursor, 2)
+
+        var inside = DraftBuffer()
+        XCTAssertTrue(inside.insert("\u{301}x"))
+        inside.moveCursor(to: 1)
+        inside.putBack(unconfirmed: [.text("e")])
+        XCTAssertEqual(inside.text, "e\u{301}x")
+        XCTAssertEqual(inside.text.count, 2)
+        XCTAssertEqual(inside.cursor, 1)
+        XCTAssertEqual(inside.textAfterCursor, "x")
+    }
+
+    func testPutBackMayPassTheCapWithoutLosingText() {
+        var draft = DraftBuffer()
+        let newer = String(repeating: "b", count: 600), older = String(repeating: "a", count: 600)
+        XCTAssertTrue(draft.insert(newer))
+        draft.putBack(unconfirmed: [.text(older)])
+        XCTAssertEqual(draft.text.count, 1_200)
+        XCTAssertEqual(draft.cursor, 1_200)
+        XCTAssertFalse(draft.insert("c"))
+        XCTAssertEqual(draft.takeEvents(), [.text(older + newer)])
+    }
+
+    func testNeedsCheckEndsWhenTheDraftIsEmptied() {
+        var draft = DraftBuffer()
+        draft.putBack(unconfirmed: [.text("a")])
+        XCTAssertTrue(draft.insert("b"))
+        XCTAssertTrue(draft.needsCheck)
+        draft.deleteBackward()
+        XCTAssertTrue(draft.needsCheck)
+        draft.deleteBackward()
+        XCTAssertTrue(draft.isEmpty)
+        XCTAssertFalse(draft.needsCheck)
+
+        var sent = DraftBuffer()
+        sent.putBack(unconfirmed: [.text("a")])
+        _ = sent.takeEvents()
+        XCTAssertFalse(sent.needsCheck)
+    }
+
+    func testPutBackOfNothingChangesNothing() {
+        var draft = DraftBuffer()
+        _ = draft.insert("x")
+        let original = draft
+        draft.putBack(unconfirmed: [])
+        draft.putBack(unconfirmed: [.backspace])
+        XCTAssertEqual(draft, original)
+        XCTAssertFalse(draft.needsCheck)
+    }
+
+    func testKeepUnsentKeepsNeedsCheck() {
+        var draft = DraftBuffer()
+        draft.putBack(unconfirmed: [.text("a")])
+        draft.keepUnsent([.text("b")])
+        XCTAssertTrue(draft.needsCheck)
+        draft.keepUnsent([])
+        XCTAssertFalse(draft.needsCheck)
+    }
+
+    func testFitsInOneEvent() {
+        XCTAssertTrue(DraftBuffer.fitsInOneEvent(""))
+        let exactly2000 = "\u{00E9}" + String(repeating: "\u{0301}", count: 999)   // one Character: 2 + 999 * 2 bytes
+        XCTAssertEqual(exactly2000.count, 1)
+        XCTAssertEqual(exactly2000.utf8.count, 2_000)
+        XCTAssertTrue(DraftBuffer.fitsInOneEvent(exactly2000))
+        let over = "e" + String(repeating: "\u{0301}", count: 1_000)   // one Character: 1 + 1,000 * 2 = 2,001 bytes
+        XCTAssertEqual(over.count, 1)
+        XCTAssertEqual(over.utf8.count, 2_001)
+        XCTAssertFalse(DraftBuffer.fitsInOneEvent(over))
+        XCTAssertFalse(DraftBuffer.fitsInOneEvent("ok" + over))
+        XCTAssertTrue(DraftBuffer.fitsInOneEvent(String(repeating: "😀", count: 700)))   // many small Characters
+    }
+
     func testStartsEmptyWithCursorAtZero() {
         let draft = DraftBuffer()
         XCTAssertTrue(draft.isEmpty)

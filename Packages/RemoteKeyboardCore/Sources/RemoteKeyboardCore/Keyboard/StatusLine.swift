@@ -60,6 +60,11 @@ public enum StatusLine {
     public static let connectedText = "已連接"
     public static let disconnectedText = "未連接"
 
+    /// Said when the link drops with draft text unanswered: it went back into the draft, and the Mac may have typed it.
+    public static let unconfirmedDraftNote = "草稿可能已輸入，請先核對"
+    /// Takes the place of 「已連接」 while such text is still in the draft.
+    public static let checkDraftText = "請核對草稿"
+
     /// Said while the Mac is blocked (password field, secure input, locked screen). Six characters, for the narrow cell.
     public static let inputBlockedText = "密碼不能輸入"
 
@@ -70,9 +75,10 @@ public enum StatusLine {
     ///   - host: the current host; its platform picks the wording (`nil` reads as a Mac) and, in Remote mode while paired,
     ///     its name becomes the `title`, even when it is the only host.
     ///   - hostCount: how many hosts this iPhone has paired; two or more make a tap on the cell switch the host.
+    ///   - draftNeedsCheck: `DraftBuffer.needsCheck`; it only replaces the connected text, so every other state wins.
     public static func display(
         mode: KeyboardMode, link: KeyboardLinkState, receiver: ReceiverStatus?, paired: Bool, note: String?,
-        host: HostIdentity? = nil, hostCount: Int = 1
+        host: HostIdentity? = nil, hostCount: Int = 1, draftNeedsCheck: Bool = false
     ) -> Display? {
         let platform = host?.platform ?? .mac
         let title = mode == .remote && paired ? host?.name : nil
@@ -86,6 +92,9 @@ public enum StatusLine {
         // Windows and Linux have no password field to detect, so a status that claims one is not shown.
         if link == .connected, platform == .mac, receiver?.inputBlocked == true {
             return Display(text: inputBlockedText, tone: .problem, title: title, switchesHost: switches)
+        }
+        if link == .connected, draftNeedsCheck {
+            return Display(text: checkDraftText, tone: .problem, title: title, switchesHost: switches)
         }
         if link == .connected { return Display(text: connectedText, tone: .connected, title: title, switchesHost: switches) }
         return Display(text: disconnectedText, tone: .problem, title: title, switchesHost: switches)

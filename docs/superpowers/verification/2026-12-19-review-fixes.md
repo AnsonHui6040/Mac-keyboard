@@ -8,7 +8,8 @@
 
 - Task 1：Rust 點擊每包只按放一次（R1）
 - Task 2：Mac 處理中的事件與 ACK 綁定原本連線（R3）
-- Task 3：未開始
+- Task 3：草稿送出回報真實結果，超大字素不進草稿（R2-1、R2-3）
+- Task 3B：斷線時未確認的草稿段落放回草稿（R2，Anson 2026-12-24 決定）
 - Task 4：未開始
 - Task 5：未開始
 - Task 6：未開始
@@ -105,3 +106,111 @@ iPhone 17 Pro（iOS 27.3）裝 `3ee8b79` Debug，Mac（macOS 27.3）裝 `5623280
 - 限制：面板打開時，Receiver 打出的字到不了 TextEdit，所以第 1、4、5 次數不到停止當刻的字數。同一行 log 也不能分辨事件是注入前被放棄，還是已注入而只丟棄 ACK。注入前放棄的行為只有單元測試證據。
 - iPhone 依 v4 規定不重送事件（`docs/protocol/v4.md`「不重送」），所以被放棄的文字不會補回。上文與單元測試中的「重送」只驗證接收端再次收到同一事件時的處理。
 - 另外發現（未修正）：面板打開而不停止接收時，Receiver 記錄已處理 60 字和 1 字，但 TextEdit 仍是 0 字。只做了 1 次對照。
+
+## Task 3：草稿送出回報真實結果，超大字素不進草稿（R2-1、R2-3）
+
+### 改了什麼
+
+- `RemoteEventSink.enqueue` 改回 `Bool`：`true` 表示事件已交給藍牙發送佇列，`false` 表示沒有送出（未連線、未驗證、編碼失敗）。`KeyboardBLEPeripheral` 與 DEBUG 的 `ProbingRemoteSink` 以 `send(kind) != nil` 回報。
+- `InputRouter` 送出草稿：逐個事件交出，第一次被拒即停。
+  - 全部交出：清空草稿，回 `.draftSent(n)`。
+  - 部分交出：未交出的部分放回草稿（`DraftBuffer.keepUnsent`），回 `.draftSendStopped(sent:kept:)`。
+  - 第一個事件就被拒：草稿完全不動（游標也不動）。
+  - 先前不論是否送出，草稿都會被清空。
+- 即時模式下發送被拒時回 `.rejected`，不再回 `.enqueuedRemote`。
+- Remote 模式下，要插入的字素超過一個事件的上限（2,000 bytes）時回 `.characterTooLarge`，草稿不變；插入後會與游標旁字元合併成超大字素的情況也一樣拒絕。
+- 鍵盤提示（台灣用語）：「草稿未全部送出，餘下內容留在草稿」、「這個字元太長，無法送出」。
+- 新增測試：
+  - `InputRouterTests`：`testSendDraftStopsAtTheFirstRefusalAndKeepsTheRest`、`testSendDraftRefusedAtOnceKeepsTheWholeDraft`、`testSendDraftRefusedAtOnceKeepsTheCursor`、`testInstantKeyRefusedBySinkIsRejected`、`testOversizedGraphemeIsRefusedAndDraftUnchanged`、`testCombiningMarksThatWouldGrowAGraphemePastOneEventAreRefused`
+  - `DraftBufferTests`：`testKeepUnsentRestoresTakenTextExactly`、`testKeepUnsentTakesOnlyTheGivenSliceAndIgnoresOtherKinds`、`testFitsInOneEvent`
+
+### 自動驗證
+
+在 Anson 的 Mac 上執行（Xcode 27.3、Swift 6.4.4），獨立 worktree。
+
+| 項目 | commit | 結果 |
+|---|---|---|
+| RED（新測試，未修正） | `85f2f82` | 編譯失敗（`FakeRemoteSink` 的 `enqueue -> Bool` 不符合舊 protocol），如計劃預期 |
+| GREEN | `3ddd4e0` | InputRouterTests＋DraftBufferTests 60/0；`scripts/test-all.sh --only core` 1261/0；`--only ios` BUILD SUCCEEDED；`--only mac` 409/0 |
+| RED（審查補充的 2 個測試） | `45f7e30` | 62 tests, 3 failures：只有 `testSendDraftRefusedAtOnceKeepsTheCursor`（游標 11 ≠ 5）與 `testCombiningMarksThatWouldGrowAGraphemePastOneEventAreRefused`（回 `draftEdited`） |
+| GREEN（最終） | `3ee8b79` | InputRouterTests＋DraftBufferTests 62/0；core 1263/0；ios BUILD SUCCEEDED |
+
+最終 commit 只改了 `InputRouter.swift`，Mac Receiver 不使用 `InputRouter`／`DraftBuffer`，所以 Mac 測試沿用 `3ddd4e0` 的 409/0。改動檔案沒有編譯警告。iOS 鍵盤的實際行為只確認到模擬器可建置，未測試。
+
+獨立審查：APPROVE WITH NITS。採納：第一個事件被拒時保留游標、檢查插入後合併的字素大小。未採納：編碼失敗時會先後出現「事件過大，未送出」與「草稿未全部送出」兩個提示；即時模式在已連線時被拒不顯示提示（修正前同樣沒有提示）。
+
+### 實機驗證
+
+| 項目 | 平台 | 狀態 |
+|---|---|---|
+| 草稿輸入三行，送出瞬間關掉 Mac 藍牙：未送出的部分仍在草稿並有提示；重開藍牙再送出，Mac 只收到餘下部分 | iPhone＋Mac | TBD |
+
+### 遠端自動實機測試
+
+iPhone 17 Pro（iOS 27.3）裝 `3ee8b79` Debug，Mac（macOS 27.3）裝 `5623280` Release；iPhone 由 XCUITest 操作，Mac 由腳本按「停止接收」。2026-12-24 執行。這是遠端自動測試，不是 Anson 親手的 PASS，上表仍是 TBD。以下是 Task 3B 之前的結果。
+
+三行草稿共 182 字，在第一行處理途中按「停止接收」，做 3 次，結果相同：
+
+| 檢查 | 結果 |
+|---|---|
+| 未到達 Mac 的文字留在草稿 | **FAIL**：草稿在送出後立即清空，第 2、3 行（約 120 字）既不在草稿，也沒有到達 Mac |
+| 顯示「草稿未全部送出，餘下內容留在草稿」 | 沒有出現 |
+| 重複輸入 | 沒有 |
+| 重新開始接收後再送出、再輸入 | 草稿已空，沒有內容可送；短輸入正常 |
+
+- 原因：各行事件很快就全部交給藍牙佇列，`enqueue` 都回 `true`，所以草稿照計劃 P5 清空。斷線後，手機佇列和 Mac 排隊中的事件都會丟棄，而手機依 v4 不重送。
+- 本 Task 只處理「交不進佇列」的情況，「已交出但沒有 ACK」不在範圍內。這種遺失在修正前已存在：`main` 的 `sendDraft` 同樣在送出時清空草稿，Mac 斷線時也同樣丟棄排隊事件（依程式碼判斷，沒有在 `main` 的 build 上實測）。
+- 測試用「停止接收」斷線，沒有測試關閉 Mac 藍牙。
+
+## Task 3B：斷線時未確認的草稿段落放回草稿（R2，Anson 2026-12-24 決定）
+
+### 改了什麼
+
+- 由「傳送」交出的草稿事件，在收到 ACK 前保留在 `EventSender` 的記憶體內。斷線時，沒有 ACK 的段落依次序放回草稿最前面，游標與它後面文字的相對位置不變。
+- 任何 ACK（包括拒收）都算已處理，不放回。沒有自動重送。
+- 斷線當下顯示 2 秒「草稿可能已輸入，請先核對」；重新連線後，狀態格以「請核對草稿」取代「已連接」，直到草稿清空。
+- 即時輸入的按鍵沿用「N 個按鍵未確認是否送達」；兩者同時發生時只顯示草稿提示。
+- 重新訂閱而狀態沒有離開 `.connected` 時，也會結算舊連線未確認的事件（先前不會）。
+- `KeyboardViewController` 改為把草稿副本交給 `InputRouter`。先前送出途中若有 callback 觸發 `refreshStatus()`，會與 `draft` 的 inout 存取重疊，Swift 會中止程式（依程式碼判斷，沒有重現過）。
+- 文字只在記憶體，log 只有數量。
+
+### 自動驗證
+
+在 Anson 的 Mac 上執行（Xcode 27.3、Swift 6.4.4），獨立 worktree。
+
+| 項目 | commit | 結果 |
+|---|---|---|
+| RED | `4f85333` | 編譯失敗（新 API 不存在），如計劃預期；不是斷言失敗 |
+| GREEN | `326646d` | 四個測試類別 129/0；`--only core` 1277/0；`--only ios` BUILD SUCCEEDED；`--only mac` 409/0；改動檔案沒有編譯警告 |
+| GREEN（審查修改後，最終） | `3c885af` | 四個測試類別 131/0；core 1279/0；ios BUILD SUCCEEDED；沒有編譯警告。與 `326646d` 只差 iOS controller 和兩個 Core 測試，所以 Mac 測試沿用 409/0 |
+
+獨立審查：APPROVE WITH NITS。採納：切換主機時不留下舊主機的其他提示、補兩個測試、Task 4 的 `handOver` 交還草稿段落。`onUnconfirmedDraft`、`beginConnection`、切換主機的接線沒有自動測試，只能靠實機確認。
+
+使用手冊以 v0.2.1 為準，尚未加入兩個新提示；下次發佈前要更新中英文第 06、10 章。
+
+### 遠端自動實機測試
+
+iPhone 17 Pro（iOS 27.3）裝 `3c885af` Release，Mac（macOS 27.3）裝 `5623280` Release；iPhone 由 XCUITest 操作，Mac 由腳本按「停止接收」和「開始接收」。2026-12-24 執行。這是遠端自動測試，不是 Anson 親手的 PASS，下表仍是 TBD。
+
+草稿三行，每行 10 字，共 32 字（含 2 個換行）。4 次嘗試全部有效，沒有作廢。
+
+| 檢查 | 第一行處理途中停止接收（3 次，結果相同） | 正常送出（1 次） |
+|---|---|---|
+| 未確認的文字回到草稿 | PASS：3 行 32 字，次序和內容與原草稿相同 | 不適用；草稿清空 |
+| 「草稿可能已輸入，請先核對」 | PASS：送出後 0.1–0.2 秒出現 | 沒有出現，正確 |
+| 重新接收後自動補送 | 沒有（6 秒後 TextEdit 仍是 0 字） | 不適用 |
+| 重新連線後顯示「請核對草稿」 | PASS，草稿不變 | 不適用 |
+| 再按「傳送」 | PASS：TextEdit 收到 3 行 32 字，沒有重複；草稿清空，狀態回到「已連接」 | TextEdit 收到 3 行 32 字 |
+
+- 3 次中，Mac 都在停止前處理了第一行的 10 字，之後才丟掉它的 ACK。當時 Receiver 面板打開，字沒有進入 TextEdit；平時使用時，這一行會同時在文件和草稿內，正是提示要求核對的情況。
+- 沒有測到：部分段落已收到 ACK 時斷線（只有自動測試覆蓋）、關閉 Mac 藍牙、切換主機、重新訂閱。
+- 測試記錄的 `back_to_connected=false` 是測試本身比對錯誤（標籤前有主機名稱）；狀態序列顯示 3 次都回到「已連接」。
+
+### 實機驗證
+
+| 項目 | 平台 | 狀態 |
+|---|---|---|
+| 草稿輸入三行，送出瞬間在 Mac 按「停止接收」：未到達 Mac 的文字回到草稿，出現「草稿可能已輸入，請先核對」 | iPhone＋Mac | TBD |
+| 重新開始接收：狀態格顯示「請核對草稿」，沒有自動補送；核對後送出，草稿清空並回復「已連接」 | iPhone＋Mac | TBD |
+| 送出瞬間改為關閉 Mac 藍牙：結果相同 | iPhone＋Mac | TBD |
+| 正常送出三行草稿：草稿清空，沒有提示 | iPhone＋Mac | TBD |

@@ -20,8 +20,11 @@ final class ProbingRemoteSink: @preconcurrency RemoteEventSink {
         self.peripheral = peripheral
         self.onSent = onSent
     }
-    func enqueue(_ kind: EventKind) {
-        if let id = peripheral.send(kind) { onSent(id) }
+    @discardableResult
+    func enqueue(_ kind: EventKind, fromDraft: Bool) -> Bool {
+        guard let id = peripheral.send(kind, fromDraft: fromDraft) else { return false }
+        onSent(id)
+        return true
     }
 }
 #endif
@@ -260,6 +263,10 @@ final class KeyboardViewController: UIInputViewController {
             onStateChange: { [weak self] _ in self?.refreshStatus() },
             onControl: { [weak self] message in self?.received(message) },
             onNote: { [weak self] text in self?.showNote(text) },
+            onUnconfirmedDraft: { [weak self] events in
+                self?.draft.putBack(unconfirmed: events)
+                self?.showNote(StatusLine.unconfirmedDraftNote)
+            },
             onHandshake: { [weak self] outcome in self?.handshakeSettled(outcome) }
         )
         // A link the previous controller already brought up counts as connected for this appearance too.
@@ -416,7 +423,10 @@ final class KeyboardViewController: UIInputViewController {
         reclaimPeripheralIfVacant()
         guard mode == .remote else { return }
         while draft.text.count < DraftBuffer.maxCharacters {
-            let outcome = router.route(.character("a"), mode: mode, transmit: .draft, ready: false, draft: &draft)
+            // A copy, as in `route(_:)`.
+            var edited = draft
+            let outcome = router.route(.character("a"), mode: mode, transmit: .draft, ready: false, draft: &edited)
+            draft = edited
             guard outcome == .draftEdited else { break }
         }
         refreshStatus()
@@ -617,11 +627,16 @@ final class KeyboardViewController: UIInputViewController {
             case .backspace: action = .backspace
             default: continue
             }
-            let outcome = router.route(action, mode: mode, transmit: transmit, ready: isReady, draft: &draft, blocked: isBlocked)
+            // A copy, as in `route(_:)`.
+            var edited = draft
+            let outcome = router.route(action, mode: mode, transmit: transmit, ready: isReady, draft: &edited, blocked: isBlocked)
+            draft = edited
             switch outcome {
             case .draftEdited: drafted += 1
             case .draftFull:
                 showNote("草稿已滿，聽寫差分未同步")
+            case .characterTooLarge:
+                showNote("這個字元太長，無法送出")
             case .rejected:
                 // Dropped, not drafted and not sent: the Mac has nowhere to type it. Every later key of this difference
                 // would be dropped the same way, so stop and say so once.
@@ -629,7 +644,7 @@ final class KeyboardViewController: UIInputViewController {
                     link: peripheral.linkState, receiver: peripheral.latestStatus, platform: hostPlatform) { showNote(text) }
             default: break
             }
-            if outcome == .draftFull || outcome == .rejected { break }
+            if outcome == .draftFull || outcome == .rejected || outcome == .characterTooLarge { break }
         }
         if drafted > 0 {
             dictationMirror.noteDrafted(drafted)
@@ -977,9 +992,13 @@ final class KeyboardViewController: UIInputViewController {
 
     @discardableResult
     private func route(_ action: KeyAction) -> Bool {
-        let outcome = router.route(action, mode: mode, transmit: transmit, ready: isReady, draft: &draft, blocked: isBlocked)
+        // Route a copy: callbacks during a send can call `refreshStatus()`, which reads `draft`, and that must not overlap
+        // an inout access to it. Link loss never happens inside `route`, so no text put back there can be overwritten.
+        var edited = draft
+        let outcome = router.route(action, mode: mode, transmit: transmit, ready: isReady, draft: &edited, blocked: isBlocked)
+        draft = edited
         handle(outcome, for: action)
-        return outcome != .draftFull && outcome != .rejected
+        return outcome != .draftFull && outcome != .rejected && outcome != .characterTooLarge
     }
 
     private func handle(_ outcome: RouteOutcome, for action: KeyAction) {
@@ -1016,15 +1035,21 @@ final class KeyboardViewController: UIInputViewController {
                     link: peripheral.linkState, receiver: peripheral.latestStatus, platform: hostPlatform) {
                 showNote(text)
             }
+        case .draftSendStopped:
+            showNote("草稿未全部送出，餘下內容留在草稿")
+            refreshStatus()
+        case .characterTooLarge:
+            showNote("這個字元太長，無法送出")
         case .draftEdited, .draftSent:
             refreshStatus()
         case .dismissKeyboard:
             dismissKeyboard()
         case .cycleHost:
             // The keyboard types to the next paired host. The old host's note says nothing about the new one, so it goes; the
-            // status cell then shows the new name with 未連接 until that host connects.
+            // status cell then shows the new name with 未連接 until that host connects. While the draft holds unanswered
+            // text (dropping the old link can put it back), the note asking to check it takes the old one's place.
             guard peripheral.cycleHost() != nil else { return }
-            showNote(nil)
+            showNote(draft.needsCheck ? StatusLine.unconfirmedDraftNote : nil)
         case .insertedLocally, .enqueuedRemote, .advanceInputMode:
             break
         }
@@ -1053,7 +1078,7 @@ final class KeyboardViewController: UIInputViewController {
             paired: peripheral.isPaired, platform: hostPlatform)
         let display = StatusLine.display(
             mode: mode, link: link, receiver: peripheral.latestStatus, paired: peripheral.isPaired, note: note,
-            host: peripheral.currentHost, hostCount: peripheral.hostCount)
+            host: peripheral.currentHost, hostCount: peripheral.hostCount, draftNeedsCheck: draft.needsCheck)
         let built = KeyboardViewState(
             mode: mode,
             transmit: transmit,
@@ -1063,7 +1088,8 @@ final class KeyboardViewController: UIInputViewController {
                 showsCandidates: navigator.page == .chinese && isKeyed),
             draft: draft,
             status: display,
-            statusDetail: StatusLine.appendingNote(line, note: note),
+            statusDetail: StatusLine.appendingNote(
+                line, note: note ?? (draft.needsCheck ? StatusLine.unconfirmedDraftNote : nil)),
             linkName: link.name,
             showsGlobe: needsInputModeSwitchKey,
             chineseAvailable: navigator.chineseAvailable,
