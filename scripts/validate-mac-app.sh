@@ -16,7 +16,7 @@ USAGE
 
 ZIP=""
 EXP_ID="com.ansonhui.remotekeyboard.receiver"; EXP_VER=""; EXP_BUILD=""; EXP_MIN="15.0"; REPORT=""
-# 只在 #if DEBUG 內定義或使用的識別字；Release 的執行檔不得含有。用 strings 只認得 ASCII，所以不選中文介面文字。
+# 只在 #if DEBUG 內定義或使用的識別字；Release 的任何 Mach-O 都不得含有。用 strings 只認得 ASCII，所以不選中文介面文字。
 # 這些字在 Debug 的 MacReceiver.debug.dylib 都找得到，Release 找不到，所以檢查有鑑別力。
 DEBUG_ONLY=("rkMeasureMode" "BurstVerifier" "MeasurementEcho" "MeasureCursorMover" "MeasureFlashWindow" "MeasureCSVFile")
 
@@ -142,12 +142,10 @@ if [ -n "$APP" ]; then
   record PASS 12 "執行檔內 /Users/ 出現 ${USERS} 處（只記錄）"
 
   # 13 DEBUG 專用內容不得出現
-  FOUND=""
-  for id in "${DEBUG_ONLY[@]}"; do
-    if strings -a "$EXEC" | grep -qF -- "$id"; then FOUND="$FOUND $id"; fi
-  done
-  if [ -z "$FOUND" ]; then record PASS 13 "執行檔 strings 找不到 DEBUG 專用字串：${DEBUG_ONLY[*]}"
-  else record FAIL 13 "Release 執行檔含有 DEBUG 專用字串：$FOUND"; fi
+  scan_bundle_strings "$APP" "${DEBUG_ONLY[@]}"
+  if [ -n "$SCAN_FOUND" ]; then record FAIL 13 "DEBUG 專用字串或無法掃描的檔案：$SCAN_FOUND"
+  elif [ "$SCAN_COUNT" -eq 0 ]; then record FAIL 13 "沒有可掃描的 Mach-O，無法確認 DEBUG 專用字串"
+  else record PASS 13 "${SCAN_COUNT} 個 Mach-O 的 strings 找不到 DEBUG 專用字串：${DEBUG_ONLY[*]}"; fi
 fi
 
 # 14 SHA-256

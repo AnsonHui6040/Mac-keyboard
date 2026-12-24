@@ -887,11 +887,14 @@ git commit -m "fix(trackpad): open the channel only when a whole pointer packet 
 ### Task 11: IPA 檢查加入 DEBUG 專用字串（§10）
 
 **Files:**
+- Modify: `scripts/lib/check-report.sh`（新增共用掃描函式）
 - Modify: `scripts/validate-ipa.sh`（新增第 12 項檢查；失敗與 BLOCKED 分支的編號清單同步）
+- Modify: `scripts/validate-mac-app.sh`（第 13 項改用共用函式）
 - Modify: `docs/superpowers/verification/2026-12-19-review-fixes.md`
 
 **Interfaces:**
-- Produces: `DEBUG_ONLY_IPA=(…)`，對 `Payload/*.app` 主執行檔與每個 `PlugIns/*.appex` 執行檔跑 `strings -a | grep -F`；任何一個找到即 FAIL 12，否則 PASS 12。
+- Produces: `scan_bundle_strings <目錄> <固定字串...>`，掃描目錄內每個 Mach-O（執行檔與 `*.dylib`），`strings -a` 先寫到 `$WORK` 的檔案再 `grep -F`；設定 `SCAN_FOUND`（字串與相對路徑，讀不到的檔案也列入）與 `SCAN_COUNT`（成功掃描的檔案數）。
+- Produces: `DEBUG_ONLY_IPA=(RKMEAS MeasureLaunchConfig AdvertProbeView KeyboardPreviewView ProbingRemoteSink MeasurementRunner)`，掃描整個 `Payload/*.app`（含 `PlugIns`）。`SCAN_FOUND` 非空或 `SCAN_COUNT` 為 0 即 FAIL 12，否則 PASS 12；`validate-mac-app.sh` 第 13 項用同一函式與同樣規則，`DEBUG_ONLY` 不變。
 
 - [ ] **Step 1: 選字串**
 
@@ -899,7 +902,7 @@ git commit -m "fix(trackpad): open the channel only when a whole pointer packet 
 
 - [ ] **Step 2: 實作第 12 項**
 
-寫法比照 `validate-mac-app.sh` 第 13 項；「沒有 IPA」與「無法解壓」的 BLOCKED 迴圈加入 12。
+在 `check-report.sh` 加共用函式，`validate-ipa.sh` 第 12 項與 `validate-mac-app.sh` 第 13 項都使用它，因為原寫法 `strings | grep -qF` 在 `pipefail` 下永遠判為找不到，而且 Mac Debug 的程式碼在 `MacReceiver.debug.dylib`，只掃主執行檔看不到；`macho_ok` 亦改為不用 pipe，以免檔案被略過而誤判 PASS。「沒有 IPA」、「無法解壓」、「找不到唯一的 .app」三處記 BLOCKED 12。
 
 - [ ] **Step 3: 驗證**
 
@@ -909,7 +912,7 @@ Expected: 12 為 PASS。再對 Debug 產物手動打包的 IPA 執行，12 為 F
 - [ ] **Step 4: Commit**
 
 ```bash
-git add scripts/validate-ipa.sh docs/superpowers/verification/2026-12-19-review-fixes.md
+git add scripts/lib/check-report.sh scripts/validate-ipa.sh scripts/validate-mac-app.sh docs/superpowers/plans/2026-12-19-review-fixes.md docs/superpowers/verification/2026-12-19-review-fixes.md
 git commit -m "chore(release): the IPA check fails on DEBUG-only code"
 ```
 

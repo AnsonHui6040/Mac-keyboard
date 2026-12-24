@@ -21,7 +21,8 @@ record() {
 block_rest() { local n; for n in "$@"; do record BLOCKED "$n" "$BLOCK_WHY"; done; }
 
 plist_get() { plutil -extract "$2" raw -o - "$1" 2>/dev/null || true; }
-macho_ok() { file -b "$1" | grep -q 'Mach-O'; }
+# 不用 pipe 接 grep -q：pipefail 下 file 可能收到 SIGPIPE，令 Mach-O 被略過不掃。
+macho_ok() { case "$(file -b "$1" 2>/dev/null)" in *Mach-O*) return 0 ;; *) return 1 ;; esac; }
 # 平台名稱，例如 IOS、MACOS
 platform_of() { vtool -show-build "$1" 2>/dev/null | awk '$1=="platform"{print $2; exit}'; }
 
@@ -78,6 +79,30 @@ count_users_strings() {
     total=$((total + n))
   done < <(find "$1" -type f \( -perm -u+x -o -name '*.dylib' \) 2>/dev/null)
   echo "$total"
+}
+
+# scan_bundle_strings <目錄> <固定字串...>：掃描目錄內所有 Mach-O（執行檔與 *.dylib）。
+# 設定 SCAN_FOUND（「字串（相對路徑）」；讀不到的檔案記為「無法掃描（相對路徑）」）與 SCAN_COUNT（成功掃描的檔案數）。
+scan_bundle_strings() {
+  local dir="$1" f rel id
+  shift
+  SCAN_FOUND=""; SCAN_COUNT=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    rel="${f#"$dir"/}"
+    if [ -r "$f" ]; then
+      macho_ok "$f" || continue
+      # 先寫檔再 grep：pipefail 下 grep -q 提早結束會讓 strings 收到 SIGPIPE，找到也算失敗。
+      if strings -a "$f" >"$WORK/strings.txt" 2>/dev/null; then
+        SCAN_COUNT=$((SCAN_COUNT + 1))
+        for id in "$@"; do
+          if grep -qF -- "$id" "$WORK/strings.txt"; then SCAN_FOUND="${SCAN_FOUND} ${id}（${rel}）"; fi
+        done
+        continue
+      fi
+    fi
+    SCAN_FOUND="${SCAN_FOUND} 無法掃描（${rel}）"
+  done < <(find "$dir" -type f \( -perm -u+x -o -name '*.dylib' \) 2>/dev/null)
 }
 
 # check_sha256 <編號> <受檢檔案> <名稱>：檢查 <檔案>.sha256。
