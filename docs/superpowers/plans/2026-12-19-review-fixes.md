@@ -604,6 +604,13 @@ git commit -m "fix(receiver): pace Windows typing on the app clock so stop and c
 - Consumes: `PortalSession::clipboard_read()`、測試的 `World.on_read` hook 與 `Selection::{Foreign, NonText}`。
 - Produces: `fn paste_run(&mut self, run: &str, original: Option<String>)` 在 `paste_keys()` 之後先讀一次剪貼簿：讀到 `Some(run)` → `give_back_clipboard(original)`；讀到其他值 → 不動，log `ev=clipboard_changed_during_paste`；讀取失敗 → `give_back_clipboard(original)`（現行行為）。
 
+實作前核對程式後的修正（2026-12-24，與上下文不同時以這裡為準）：
+
+- 不在每次貼上後重讀剪貼簿，改看 portal 的 `SelectionOwnerChanged`：本 session 寫入後，如果其他程式宣告成為擁有者才讀一次。重讀不能分辨「仍是本次的文字」與「新內容讀不到」，後者（太大、不是 UTF-8）會被舊內容覆蓋。
+- 其他程式接手後讀到相同文字（剪貼簿管理工具重新提供）→ 照常還原；讀到其他內容或讀不到 → 不動。
+- portal 沒有提供 `session_is_owner` 時視為沒有被接手，照常還原，避免留下輸入過的文字。
+- 清除失敗後的重試與結束前的清除有同樣問題，一併處理。
+
 - [ ] **Step 1: 寫失敗測試**
 
 ```rust

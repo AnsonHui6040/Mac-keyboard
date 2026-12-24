@@ -37,9 +37,10 @@ pub const OWNER_WAIT: Duration = Duration::from_millis(300);
 /// How long reading the data of the user's clipboard text may take, once an owner was announced.
 pub const ORIGINAL_READ_TIMEOUT: Duration = Duration::from_secs(2);
 /// Portal calls of one pasted run, not counting the read of the original (`OWNER_WAIT` and `ORIGINAL_READ_TIMEOUT` cover it):
-/// set, two presses, two releases, then the give-back: the restore and, when it fails, two clears (an empty original gets
-/// the two clears without a restore).
-pub const PORTAL_CALLS_PER_PASTE: u32 = 8;
+/// set, two presses, two releases, the read of a clipboard that another program took over during the paste (it has its own
+/// timeout, `ORIGINAL_READ_TIMEOUT`, as long as `PORTAL_CALL_TIMEOUT`, so it counts as one call), then the give-back: the
+/// restore and, when it fails, two clears (an empty original gets the two clears without a restore).
+pub const PORTAL_CALLS_PER_PASTE: u32 = 9;
 
 /// The longest one pasted run can take when every portal call runs into its timeout, plus a second of margin. Dropping the
 /// injector waits this long for a paste in progress, because the user's clipboard is not whole until the run is given back.

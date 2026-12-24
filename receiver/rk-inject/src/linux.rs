@@ -73,6 +73,10 @@ pub trait PortalSession {
     fn clipboard_set(&mut self, text: &str) -> Result<(), InjectError>;
     /// Gives the clipboard up: nothing this session served can be pasted afterwards.
     fn clipboard_clear(&mut self) -> Result<(), InjectError>;
+    /// Another program has announced itself as the clipboard owner since this session set it, so what this session put
+    /// there is no longer what gets pasted. A local look at what the portal has announced, not a portal call. False when in
+    /// doubt: a typed run must never be left behind.
+    fn clipboard_taken_over(&self) -> bool;
     fn sleep(&mut self, duration: Duration);
 }
 
@@ -266,6 +270,17 @@ impl MotionTiming {
     }
 }
 
+/// What a clipboard that held a typed run holds now.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// The run: still this session's, or served again by a clipboard manager.
+    Run,
+    /// Something another program put there since, which is not ours to overwrite.
+    NewCopy,
+    /// Another program owns the clipboard and it cannot be read; treated like a new copy.
+    Unreadable,
+}
+
 struct Engine<C: PortalConnector> {
     connector: C,
     session: Option<C::Session>,
@@ -283,8 +298,9 @@ struct Engine<C: PortalConnector> {
     failures: u32,
     /// A paste is going on: a lost session is only dropped once the clipboard has been given back.
     in_paste: bool,
-    /// The typed run could not be cleared from the clipboard; the session stays open until it can.
-    clipboard_dirty: bool,
+    /// The typed run that could not be cleared from the clipboard; the session stays open until it can. It is typed text:
+    /// never logged, and dropped as soon as the clipboard is clean.
+    clipboard_dirty: Option<String>,
     clear_retry_at: Option<u64>,
     last_silent_restore_us: Option<u64>,
     /// A key or button release failed: the compositor may still think it is held down.
@@ -319,7 +335,7 @@ impl<C: PortalConnector> Engine<C> {
             calls: 0,
             failures: 0,
             in_paste: false,
-            clipboard_dirty: false,
+            clipboard_dirty: None,
             clear_retry_at: None,
             last_silent_restore_us: None,
             keys_possibly_held: false,
@@ -399,7 +415,7 @@ impl<C: PortalConnector> Engine<C> {
     /// until the user picks 重新授權.
     fn recover(&mut self) {
         self.let_go_of_closed_session();
-        if self.clipboard_dirty {
+        if self.clipboard_dirty.is_some() {
             // Closing the session now would leave the typed run on the clipboard; the request is kept for later.
             self.shared.recover.store(true, Ordering::SeqCst);
             return;
@@ -419,7 +435,7 @@ impl<C: PortalConnector> Engine<C> {
     /// The user asked for a new grant (dialog). Waits for a typed run that is still on the clipboard.
     fn request_reauthorize(&mut self) {
         self.let_go_of_closed_session();
-        if self.clipboard_dirty {
+        if self.clipboard_dirty.is_some() {
             self.reauthorize_pending = true;
             return;
         }
@@ -435,7 +451,7 @@ impl<C: PortalConnector> Engine<C> {
     /// Keeping a session the portal closed protects nothing: its clipboard source is gone with it. A typed run that could not
     /// be cleared gets one last clear, then nothing waits for that session any more (no retries, no deferred recovery).
     fn let_go_of_closed_session(&mut self) {
-        if self.clipboard_dirty && self.closed_by_portal() {
+        if self.clipboard_dirty.is_some() && self.closed_by_portal() {
             self.emit("ev=clipboard_session_closed");
             self.finish_clipboard();
             self.restore_on_clear = false;
@@ -463,7 +479,7 @@ impl<C: PortalConnector> Engine<C> {
             self.failures += 1;
             // While a paste is going on, or the typed run could not be cleared, the session has to stay: ending it would leave
             // the typed run on the clipboard.
-            if self.failures >= LOST_AFTER_FAILURES && !self.in_paste && !self.clipboard_dirty {
+            if self.failures >= LOST_AFTER_FAILURES && !self.in_paste && self.clipboard_dirty.is_none() {
                 self.lose_session();
             }
         }
@@ -513,7 +529,7 @@ impl<C: PortalConnector> Engine<C> {
     /// compositor release every key it holds for it (otherwise the next letter could arrive as Ctrl+letter). The session then
     /// comes back through the normal recovery rules.
     fn settle_held_keys(&mut self) {
-        if self.keys_possibly_held && !self.in_paste && !self.clipboard_dirty && self.session.is_some() {
+        if self.keys_possibly_held && !self.in_paste && self.clipboard_dirty.is_none() && self.session.is_some() {
             self.keys_possibly_held = false;
             self.emit("ev=keys_possibly_held");
             self.lose_session();
@@ -574,15 +590,16 @@ impl<C: PortalConnector> Engine<C> {
 
     /// The run goes in through the clipboard (S5): the session takes the clipboard over, Ctrl+V, then the user's own text is
     /// served again. Nothing of the run stays pasteable afterwards: when there is no original text to give back (empty
-    /// clipboard, an image), or giving it back fails, the clipboard is cleared. A clipboard that cannot be read is not
-    /// touched at all and the call fails. The session is not ended while the run is on the clipboard.
+    /// clipboard, an image), or giving it back fails, the clipboard is cleared. If something else was copied while the paste
+    /// was going on, that is newer than the original and is left alone. A clipboard that cannot be read before the paste is
+    /// not touched at all and the call fails. The session is not ended while the run is on the clipboard.
     fn paste(&mut self, run: &str) -> Result<(), InjectError> {
         self.in_paste = true;
         self.shared.in_paste.store(true, Ordering::SeqCst);
         let result = self.paste_checked(run);
         self.in_paste = false;
         self.shared.in_paste.store(false, Ordering::SeqCst);
-        if self.failures >= LOST_AFTER_FAILURES && !self.clipboard_dirty && self.session.is_some() {
+        if self.failures >= LOST_AFTER_FAILURES && self.clipboard_dirty.is_none() && self.session.is_some() {
             self.lose_session();
         }
         result
@@ -608,8 +625,35 @@ impl<C: PortalConnector> Engine<C> {
     fn paste_run(&mut self, run: &str, original: Option<String>) -> Result<(), InjectError> {
         self.portal(|s| s.clipboard_set(run))?;
         let pasted = self.paste_keys();
-        let restored = self.give_back_clipboard(original);
+        let restored = if self.clipboard_holds(run) == Held::Run {
+            self.give_back_clipboard(run, original)
+        } else {
+            self.emit("ev=clipboard_changed_during_paste");
+            Ok(())
+        };
         pasted.and(restored)
+    }
+
+    /// The one check before the clipboard is written again, after a paste and before a late clear. It is only read when
+    /// another owner was announced, to tell a clipboard manager that serves the run again (the run still has to go) from a
+    /// new copy. The read is not counted towards losing the session.
+    ///
+    /// Accepted limits: a copy whose announcement arrives after this check, or one made while the give-back itself is
+    /// failing, is still overwritten; a taken-over clipboard that cannot be read is left alone even if a manager holds the
+    /// run there.
+    fn clipboard_holds(&mut self, run: &str) -> Held {
+        let Some(session) = self.session.as_mut() else {
+            return Held::Run;
+        };
+        if !session.clipboard_taken_over() {
+            return Held::Run;
+        }
+        self.calls += 1;
+        match session.clipboard_read() {
+            Ok(Some(text)) if text == run => Held::Run,
+            Ok(_) => Held::NewCopy,
+            Err(_) => Held::Unreadable,
+        }
     }
 
     fn paste_keys(&mut self) -> Result<(), InjectError> {
@@ -619,21 +663,21 @@ impl<C: PortalConnector> Engine<C> {
         Ok(())
     }
 
-    fn give_back_clipboard(&mut self, original: Option<String>) -> Result<(), InjectError> {
+    fn give_back_clipboard(&mut self, run: &str, original: Option<String>) -> Result<(), InjectError> {
         match original {
             Some(text) => self.portal(|s| s.clipboard_set(&text)).inspect_err(|_| {
-                let _ = self.clear_clipboard();
+                let _ = self.clear_clipboard(run);
             }),
-            None => self.clear_clipboard(),
+            None => self.clear_clipboard(run),
         }
     }
 
     /// Overwrites the typed run with nothing. When that fails twice the session is kept open (closing it would leave the
     /// run on the clipboard) and not ready, and the clear is tried again from the timer.
-    fn clear_clipboard(&mut self) -> Result<(), InjectError> {
+    fn clear_clipboard(&mut self, run: &str) -> Result<(), InjectError> {
         let result = self.portal(|s| s.clipboard_clear()).or_else(|_| self.portal(|s| s.clipboard_clear()));
         if result.is_err() && self.session.is_some() {
-            self.clipboard_dirty = true;
+            self.clipboard_dirty = Some(run.to_string());
             self.clear_retry_at = Some(self.now() + CLEAR_RETRY_US);
             if self.shared.authorization() == Authorization::Granted {
                 self.restore_on_clear = true;
@@ -651,14 +695,23 @@ impl<C: PortalConnector> Engine<C> {
             self.let_go_of_closed_session();
             return;
         }
-        if self.portal(|s| s.clipboard_clear()).is_ok() {
-            self.clipboard_dirty = false;
+        let Some(run) = self.clipboard_dirty.clone() else {
+            return;
+        };
+        // Clearing a new copy would destroy what the user copied since the failed clear.
+        let held = self.clipboard_holds(&run);
+        if held != Held::Run || self.portal(|s| s.clipboard_clear()).is_ok() {
+            // An answered read counts as a working portal, like the successful clear. A failed one says nothing.
+            if held != Held::Unreadable {
+                self.failures = 0;
+            }
+            self.clipboard_dirty = None;
             // Only a denial that the failed clear itself caused is lifted; a suppressed recovery stays for the user to decide.
             if self.restore_on_clear && self.shared.authorization() == Authorization::Denied {
                 self.shared.set_authorization(Authorization::Granted);
             }
             self.restore_on_clear = false;
-            self.emit("ev=clipboard_clear_ok");
+            self.emit(if held == Held::Run { "ev=clipboard_clear_ok" } else { "ev=clipboard_clear_skipped" });
             self.settle_held_keys();
             if std::mem::take(&mut self.reauthorize_pending) {
                 self.authorize(false);
@@ -672,10 +725,13 @@ impl<C: PortalConnector> Engine<C> {
 
     /// Last chance to clear a clipboard that still holds a typed run, before the session goes away.
     fn finish_clipboard(&mut self) {
-        if self.clipboard_dirty && self.session.is_some() {
-            let _ = self.portal(|s| s.clipboard_clear());
+        // The run is only forgotten afterwards: while it is there, a failing call cannot end the session under the clear.
+        if let Some(run) = self.clipboard_dirty.clone() {
+            if self.clipboard_holds(&run) == Held::Run {
+                let _ = self.portal(|s| s.clipboard_clear());
+            }
         }
-        self.clipboard_dirty = false;
+        self.clipboard_dirty = None;
         self.clear_retry_at = None;
     }
 
@@ -1083,6 +1139,7 @@ mod tests {
     }
 
     type ReadHook = Box<dyn Fn() + Send>;
+    type SleepHook = Box<dyn Fn(Duration) + Send>;
 
     /// Who owns the clipboard in the fake desktop and what a Ctrl+V would paste.
     #[derive(Debug, Clone, PartialEq)]
@@ -1125,6 +1182,8 @@ mod tests {
         flags: Arc<Flags>,
         /// Runs inside every clipboard read (a user quitting while the original is being read).
         on_read: Arc<Mutex<Option<ReadHook>>>,
+        /// Runs inside every sleep of the session (a user copying while the paste waits).
+        on_sleep: Arc<Mutex<Option<SleepHook>>>,
         /// The engine's clock, when a test wants calls to take time on it.
         clock: Arc<Mutex<Option<Arc<AtomicU64>>>>,
         /// How long every pointer motion call takes on that clock, in microseconds.
@@ -1140,6 +1199,7 @@ mod tests {
                 closed_hooks: Arc::default(),
                 outcome: Arc::new(Mutex::new(Ok(()))),
                 on_read: Arc::default(),
+                on_sleep: Arc::default(),
                 clock: Arc::default(),
                 motion_cost_us: Arc::new(AtomicU64::new(0)),
                 flags: Arc::new(Flags {
@@ -1176,6 +1236,16 @@ mod tests {
 
         fn set_selection(&self, selection: Selection) {
             *self.selection.lock().unwrap() = selection;
+        }
+
+        /// Another program takes the clipboard over while the paste waits for the focused application.
+        fn copy_during_paste(&self, selection: Selection) {
+            let world = self.clone();
+            *self.on_sleep.lock().unwrap() = Some(Box::new(move |duration| {
+                if duration == PASTE_WAIT {
+                    world.set_selection(selection.clone());
+                }
+            }));
         }
 
         /// What Ctrl+V would paste in another application.
@@ -1289,8 +1359,14 @@ mod tests {
             self.world.set_selection(Selection::Session(String::new()));
             Ok(())
         }
+        fn clipboard_taken_over(&self) -> bool {
+            !matches!(*self.world.selection.lock().unwrap(), Selection::Session(_))
+        }
         fn sleep(&mut self, duration: Duration) {
             self.world.ops.lock().unwrap().push(Op::Sleep(duration));
+            if let Some(hook) = &*self.world.on_sleep.lock().unwrap() {
+                hook(duration);
+            }
         }
     }
 
@@ -1777,7 +1853,7 @@ mod tests {
         let mut rig = Rig::granted();
         rig.world.flags.fail_clip_clear.store(true, Ordering::SeqCst);
         assert!(rig.engine.text("\u{4e2d}").is_err());
-        assert!(rig.engine.clipboard_dirty);
+        assert!(rig.engine.clipboard_dirty.is_some());
         rig.world.closed_hook(0)();
         assert!(rig.shared.recover.load(Ordering::SeqCst));
         let connects = rig.world.tokens_seen().len();
@@ -1798,7 +1874,7 @@ mod tests {
         assert_eq!(rig.world.tokens_seen().len(), connects + 1, "the closed session is not waited for");
         assert_eq!(rig.world.tokens_seen().last(), Some(&Some("token-1".to_string())));
         assert_eq!(rig.authorization(), Authorization::Granted);
-        assert!(!rig.engine.clipboard_dirty);
+        assert!(rig.engine.clipboard_dirty.is_none());
         assert_eq!(rig.engine.next_wakeup(), None, "no clear retries against the closed session");
     }
 
@@ -1820,7 +1896,7 @@ mod tests {
         rig.now_us.store(due, Ordering::SeqCst);
         rig.engine.on_timer();
         assert_eq!(rig.engine.next_wakeup(), None, "no retry loop against a closed session");
-        assert!(!rig.engine.clipboard_dirty);
+        assert!(rig.engine.clipboard_dirty.is_none());
         assert!(clears(&rig) <= clears_before + 1);
     }
 
@@ -1887,10 +1963,242 @@ mod tests {
         releaser.join().unwrap();
     }
 
+    fn reads(ops: &[Op]) -> usize {
+        ops.iter().filter(|op| **op == Op::ClipRead).count()
+    }
+
+    /// Nothing was written to the clipboard after the typed run.
+    fn assert_untouched_after_the_run(ops: &[Op]) {
+        let run = position(ops, &Op::ClipSet("\u{4e2d}".to_string()));
+        assert!(!ops[run + 1..].iter().any(|op| matches!(op, Op::ClipSet(_) | Op::ClipClear)), "{ops:?}");
+    }
+
+    fn changed_lines(rig: &Rig) -> usize {
+        rig.lines.lock().unwrap().iter().filter(|line| *line == "ev=clipboard_changed_during_paste").count()
+    }
+
+    #[test]
+    fn text_copied_during_the_paste_is_left_alone() {
+        let mut rig = Rig::granted();
+        rig.world.set_clipboard("ORIGINAL");
+        rig.world.copy_during_paste(Selection::Foreign("NEW".to_string()));
+        rig.engine.text("\u{4e2d}").unwrap();
+
+        assert_eq!(rig.world.clipboard().as_deref(), Some("NEW"));
+        assert_untouched_after_the_run(&rig.world.ops());
+        assert_eq!(changed_lines(&rig), 1);
+        let log = rig.lines.lock().unwrap().join("\n");
+        assert!(!log.contains("NEW") && !log.contains("ORIGINAL") && !log.contains('\u{4e2d}'), "{log}");
+    }
+
+    #[test]
+    fn an_image_copied_during_the_paste_is_left_alone() {
+        let mut rig = Rig::granted();
+        rig.world.set_clipboard("ORIGINAL");
+        rig.world.copy_during_paste(Selection::NonText);
+        rig.engine.text("\u{4e2d}").unwrap();
+
+        assert_eq!(*rig.world.selection.lock().unwrap(), Selection::NonText);
+        assert_untouched_after_the_run(&rig.world.ops());
+        assert_eq!(changed_lines(&rig), 1);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_read_is_left_alone() {
+        let mut rig = Rig::granted();
+        rig.world.set_clipboard("ORIGINAL");
+        let world = rig.world.clone();
+        *rig.world.on_sleep.lock().unwrap() = Some(Box::new(move |duration| {
+            if duration == PASTE_WAIT {
+                world.set_clipboard("NEW");
+                world.flags.fail_clip_read.store(true, Ordering::SeqCst);
+            }
+        }));
+        rig.engine.text("\u{4e2d}").unwrap();
+
+        assert_eq!(rig.world.clipboard().as_deref(), Some("NEW"));
+        assert_untouched_after_the_run(&rig.world.ops());
+        assert_eq!(changed_lines(&rig), 1);
+    }
+
+    #[test]
+    fn a_clipboard_manager_that_serves_the_run_again_does_not_keep_it() {
+        let mut rig = Rig::granted();
+        rig.world.set_clipboard("ORIGINAL");
+        rig.world.copy_during_paste(Selection::Foreign("\u{4e2d}".to_string()));
+        rig.engine.text("\u{4e2d}").unwrap();
+
+        assert_eq!(rig.world.clipboard().as_deref(), Some("ORIGINAL"));
+        assert_eq!(reads(&rig.world.ops()), 2);
+        assert_eq!(changed_lines(&rig), 0);
+    }
+
+    #[test]
+    fn a_clipboard_manager_that_serves_the_run_again_is_cleared_when_there_was_no_original() {
+        let mut rig = Rig::granted();
+        rig.world.copy_during_paste(Selection::Foreign("\u{4e2d}".to_string()));
+        rig.engine.text("\u{4e2d}").unwrap();
+
+        assert!(rig.world.ops().contains(&Op::ClipClear));
+        assert_eq!(rig.world.clipboard(), None);
+    }
+
+    #[test]
+    fn an_undisturbed_paste_reads_the_clipboard_once() {
+        let mut rig = Rig::granted();
+        rig.world.set_clipboard("ORIGINAL");
+        rig.engine.text("\u{4e2d}").unwrap();
+
+        assert_eq!(reads(&rig.world.ops()), 1);
+        assert_eq!(rig.world.clipboard().as_deref(), Some("ORIGINAL"));
+        assert_eq!(changed_lines(&rig), 0);
+    }
+
+    #[test]
+    fn a_copy_during_a_paste_whose_keys_fail_is_left_alone() {
+        let mut rig = Rig::granted();
+        rig.world.set_clipboard("ORIGINAL");
+        rig.world.flags.fail_keys.store(true, Ordering::SeqCst);
+        // The paste wait is never reached when Ctrl+V fails, so the copy happens during the settle.
+        let world = rig.world.clone();
+        *rig.world.on_sleep.lock().unwrap() = Some(Box::new(move |duration| {
+            if duration == PASTE_SETTLE {
+                world.set_clipboard("NEW");
+            }
+        }));
+        assert!(rig.engine.text("\u{4e2d}").is_err());
+
+        assert_eq!(rig.world.clipboard().as_deref(), Some("NEW"));
+        assert_untouched_after_the_run(&rig.world.ops());
+        assert_eq!(changed_lines(&rig), 1);
+    }
+
+    /// A paste whose clear failed, after which the user copied something.
+    fn dirty_then_copied() -> Rig {
+        let mut rig = Rig::granted();
+        rig.world.flags.fail_clip_clear.store(true, Ordering::SeqCst);
+        assert!(rig.engine.text("\u{4e2d}").is_err());
+        assert!(rig.engine.clipboard_dirty.is_some());
+        rig.world.flags.fail_clip_clear.store(false, Ordering::SeqCst);
+        rig.world.set_clipboard("NEW");
+        rig
+    }
+
+    #[test]
+    fn a_copy_made_after_a_failed_clear_is_not_cleared_by_the_retry() {
+        let mut rig = dirty_then_copied();
+        let before = clears(&rig);
+        rig.now_us.fetch_add(CLEAR_RETRY_US, Ordering::SeqCst);
+        rig.engine.on_timer();
+
+        assert_eq!(clears(&rig), before);
+        assert_eq!(rig.world.clipboard().as_deref(), Some("NEW"));
+        assert!(rig.engine.clipboard_dirty.is_none());
+        assert_eq!(rig.engine.clear_retry_at, None);
+        assert_eq!(rig.authorization(), Authorization::Granted);
+    }
+
+    #[test]
+    fn a_copy_made_after_a_failed_clear_is_not_cleared_before_the_session_goes() {
+        let mut rig = dirty_then_copied();
+        let before = clears(&rig);
+        rig.engine.authorize(false);
+
+        assert_eq!(clears(&rig), before);
+        assert_eq!(rig.world.clipboard().as_deref(), Some("NEW"));
+        assert!(rig.engine.clipboard_dirty.is_none());
+        assert_eq!(rig.authorization(), Authorization::Granted);
+    }
+
+    /// A clipboard manager serves the typed run again, then the restore and both clears fail; clears work again afterwards.
+    fn dirty_with_the_run_at_a_manager() -> Rig {
+        let mut rig = Rig::granted();
+        rig.world.set_clipboard("ORIGINAL");
+        rig.world.copy_during_paste(Selection::Foreign("\u{4e2d}".to_string()));
+        rig.world.flags.clip_sets_allowed.store(1, Ordering::SeqCst);
+        rig.world.flags.fail_clip_clear.store(true, Ordering::SeqCst);
+        assert!(rig.engine.text("\u{4e2d}").is_err());
+        assert_eq!(rig.world.clipboard().as_deref(), Some("\u{4e2d}"));
+        rig.world.flags.fail_clip_clear.store(false, Ordering::SeqCst);
+        rig
+    }
+
+    fn retry(rig: &mut Rig) {
+        rig.now_us.fetch_add(CLEAR_RETRY_US, Ordering::SeqCst);
+        rig.engine.on_timer();
+    }
+
+    fn logged(rig: &Rig, wanted: &str) -> bool {
+        rig.lines.lock().unwrap().iter().any(|line| line == wanted)
+    }
+
+    #[test]
+    fn the_retry_clears_a_run_that_a_clipboard_manager_serves() {
+        let mut rig = dirty_with_the_run_at_a_manager();
+        retry(&mut rig);
+        assert_eq!(rig.world.clipboard(), None);
+        assert_eq!(rig.authorization(), Authorization::Granted);
+        assert!(logged(&rig, "ev=clipboard_clear_ok"));
+    }
+
+    #[test]
+    fn a_run_that_a_clipboard_manager_serves_is_cleared_before_the_session_goes() {
+        let mut rig = dirty_with_the_run_at_a_manager();
+        rig.engine.authorize(false);
+        assert_eq!(rig.world.clipboard(), None);
+        assert_eq!(rig.authorization(), Authorization::Granted);
+    }
+
+    /// Fails one key call, the next one after whatever the retry did.
+    fn one_failing_key(rig: &mut Rig) {
+        rig.world.flags.fail_all.store(true, Ordering::SeqCst);
+        assert!(rig.engine.key(XK_BACKSPACE).is_err());
+    }
+
+    #[test]
+    fn a_skipped_clear_is_logged_as_skipped_and_forgets_the_failures() {
+        let mut rig = dirty_then_copied();
+        retry(&mut rig);
+        assert!(logged(&rig, "ev=clipboard_clear_skipped"));
+        assert!(!logged(&rig, "ev=clipboard_clear_ok"));
+        one_failing_key(&mut rig);
+        assert!(rig.engine.session.is_some(), "one failure after an answered read does not end the session");
+    }
+
+    #[test]
+    fn a_retry_that_cannot_read_the_copy_keeps_the_failures() {
+        let mut rig = dirty_then_copied();
+        rig.world.flags.fail_clip_read.store(true, Ordering::SeqCst);
+        let before = clears(&rig);
+        retry(&mut rig);
+        assert_eq!(clears(&rig), before);
+        assert_eq!(rig.world.clipboard().as_deref(), Some("NEW"));
+        assert!(logged(&rig, "ev=clipboard_clear_skipped"));
+        assert_eq!(rig.authorization(), Authorization::Granted, "nothing else would lift it");
+        one_failing_key(&mut rig);
+        assert!(rig.engine.session.is_none(), "the portal never answered, so the earlier failures still count");
+    }
+
+    #[test]
+    fn a_failed_check_read_is_not_counted_towards_losing_the_session() {
+        let mut rig = Rig::granted();
+        let world = rig.world.clone();
+        *rig.world.on_sleep.lock().unwrap() = Some(Box::new(move |duration| {
+            if duration == PASTE_WAIT {
+                world.set_clipboard("NEW");
+                world.flags.fail_clip_read.store(true, Ordering::SeqCst);
+            }
+        }));
+        rig.engine.text("\u{4e2d}").unwrap();
+        assert_eq!(rig.engine.failures, 0);
+    }
+
     #[test]
     fn worst_case_paste_makes_portal_calls_per_paste_calls_after_the_read() {
         let mut rig = Rig::granted();
         rig.world.set_clipboard("ORIGINAL");
+        // A clipboard manager serves the run again, which costs the extra read.
+        rig.world.copy_during_paste(Selection::Foreign("\u{4e2d}".to_string()));
         rig.world.flags.clip_sets_allowed.store(1, Ordering::SeqCst);
         rig.world.flags.fail_clip_clear.store(true, Ordering::SeqCst);
         assert!(rig.engine.text("\u{4e2d}").is_err());
@@ -1917,7 +2225,7 @@ mod tests {
         rig.now_us.store(due, Ordering::SeqCst);
         rig.engine.on_timer();
         assert_eq!(rig.world.clipboard(), None);
-        assert!(!rig.engine.clipboard_dirty);
+        assert!(rig.engine.clipboard_dirty.is_none());
         assert_eq!(rig.authorization(), Authorization::Denied);
     }
 
