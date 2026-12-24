@@ -77,17 +77,63 @@ fn connect_error(error: ashpd::Error) -> ConnectError {
 struct ClipboardState {
     /// Served to whoever pastes while this session owns the clipboard.
     payload: Mutex<String>,
-    /// The latest owner announcement.
-    owner: Mutex<Option<Owner>>,
+    owner: Mutex<Ownership>,
+}
+
+#[derive(Default)]
+struct Ownership {
+    /// The latest owner announcement, or "ours" while and after this session takes the clipboard.
+    owner: Option<Owner>,
+    /// Counts announcements, so that undoing a refused take does not overwrite a newer one.
+    announcements: u64,
+}
+
+/// What was known before this session took the clipboard.
+struct Before {
+    owner: Option<Owner>,
+    announcements: u64,
 }
 
 /// Offered formats and whether this session is the owner; `None` when the portal did not say.
 type Owner = (Vec<String>, Option<bool>);
 
-/// Only an announcement that says someone else owns the clipboard counts. A portal that leaves the key out must not stop
-/// the give-back, which would leave the typed run on the clipboard.
-fn taken_over(owner: Option<&Owner>) -> bool {
-    matches!(owner, Some((_, Some(false))))
+impl ClipboardState {
+    fn owner(&self) -> Option<Owner> {
+        lock(&self.owner).owner.clone()
+    }
+
+    fn announced(&self, mimes: Vec<String>, is_owner: Option<bool>) {
+        let mut ownership = lock(&self.owner);
+        ownership.owner = Some((mimes, is_owner));
+        ownership.announcements += 1;
+    }
+
+    /// Records "ours" before the portal is asked: an announcement handled between the portal's reply and a later write
+    /// would be lost.
+    fn take_over(&self) -> Before {
+        let mut ownership = lock(&self.owner);
+        let ours = (TEXT_MIMES.iter().map(|m| (*m).to_string()).collect(), Some(true));
+        Before { owner: ownership.owner.replace(ours), announcements: ownership.announcements }
+    }
+
+    /// The portal refused: back to what was there, unless something was announced since.
+    fn undo(&self, before: Before) {
+        let mut ownership = lock(&self.owner);
+        if ownership.announcements == before.announcements {
+            ownership.owner = before.owner;
+        }
+    }
+
+    /// Only an announcement that says someone else owns the clipboard counts. A portal that leaves the key out must not
+    /// stop the give-back, which would leave the typed run on the clipboard.
+    fn taken_over(&self) -> bool {
+        matches!(lock(&self.owner).owner, Some((_, Some(false))))
+    }
+}
+
+/// For reading: a missing answer counts as not being the owner, so the clipboard is really read.
+fn is_ours(owner: &Owner) -> bool {
+    owner.1 == Some(true)
 }
 
 /// The clipboard proxy lives as long as the process: the signal streams borrow it for `'static`.
@@ -273,7 +319,7 @@ async fn spawn_clipboard_tasks(clipboard: &'static Clipboard, state: Arc<Clipboa
     let watch = tokio::spawn(async move {
         let mut changes = Box::pin(changes);
         while let Some((_session, info)) = changes.next().await {
-            *lock(&state.owner) = Some((info.mime_types().to_vec(), info.session_is_owner()));
+            state.announced(info.mime_types().to_vec(), info.session_is_owner());
         }
     });
     Ok(vec![serve, watch])
@@ -293,7 +339,7 @@ impl AshpdSession {
     fn announced_owner(&self) -> Option<Owner> {
         let mut waited = Duration::ZERO;
         loop {
-            if let Some(owner) = lock(&self.state.owner).clone() {
+            if let Some(owner) = self.state.owner() {
                 return Some(owner);
             }
             if waited >= OWNER_WAIT {
@@ -333,15 +379,14 @@ impl PortalSession for AshpdSession {
         let Some(clipboard) = self.clipboard else {
             return Ok(None);
         };
-        let Some((mimes, session_is_owner)) = self.announced_owner() else {
+        let Some(owner) = self.announced_owner() else {
             return Ok(None);
         };
-        // A missing answer counts as not being the owner, so the clipboard is really read.
-        if session_is_owner == Some(true) {
+        if is_ours(&owner) {
             let payload = lock(&self.state.payload).clone();
             return Ok((!payload.is_empty()).then_some(payload));
         }
-        let Some(mime) = pick_text_mime(&mimes) else {
+        let Some(mime) = pick_text_mime(&owner.0) else {
             return Ok(None);
         };
         let session = &self.session;
@@ -372,12 +417,13 @@ impl PortalSession for AshpdSession {
             return Err(InjectError::Failed("clipboard portal not available".to_string()));
         };
         let previous = std::mem::replace(&mut *lock(&self.state.payload), text.to_string());
+        let before = self.state.take_over();
         let set = self.call(clipboard.set_selection(&self.session, SetSelectionOptions::default().set_mime_types(&TEXT_MIMES)));
         if let Err(error) = set {
             *lock(&self.state.payload) = previous;
+            self.state.undo(before);
             return Err(error);
         }
-        *lock(&self.state.owner) = Some((TEXT_MIMES.iter().map(|m| (*m).to_string()).collect(), Some(true)));
         Ok(())
     }
 
@@ -389,13 +435,13 @@ impl PortalSession for AshpdSession {
             return Ok(());
         };
         lock(&self.state.payload).clear();
-        self.call(clipboard.set_selection(&self.session, SetSelectionOptions::default().set_mime_types(&TEXT_MIMES)))?;
-        *lock(&self.state.owner) = Some((TEXT_MIMES.iter().map(|m| (*m).to_string()).collect(), Some(true)));
-        Ok(())
+        let before = self.state.take_over();
+        self.call(clipboard.set_selection(&self.session, SetSelectionOptions::default().set_mime_types(&TEXT_MIMES)))
+            .inspect_err(|_| self.state.undo(before))
     }
 
     fn clipboard_taken_over(&self) -> bool {
-        taken_over(lock(&self.state.owner).as_ref())
+        self.state.taken_over()
     }
 
     fn sleep(&mut self, duration: Duration) {
@@ -439,13 +485,56 @@ mod tests {
         }
     }
 
+    fn announce(state: &ClipboardState, is_owner: Option<bool>) {
+        state.announced(vec!["text/plain".to_string()], is_owner);
+    }
+
     #[test]
     fn only_an_announced_other_owner_counts_as_taken_over() {
-        let owner = |is_owner| (vec!["text/plain".to_string()], is_owner);
-        assert!(!taken_over(Some(&owner(Some(true)))));
-        assert!(taken_over(Some(&owner(Some(false)))));
-        assert!(!taken_over(Some(&owner(None))), "the portal left the key out");
-        assert!(!taken_over(None), "nothing announced");
+        let state = ClipboardState::default();
+        assert!(!state.taken_over(), "nothing announced");
+        state.take_over();
+        announce(&state, Some(true));
+        assert!(!state.taken_over(), "our own announcement");
+        announce(&state, Some(false));
+        assert!(state.taken_over(), "another program after our set");
+        announce(&state, None);
+        assert!(!state.taken_over(), "the portal left the key out");
+    }
+
+    #[test]
+    fn an_announcement_that_arrives_while_a_set_is_under_way_is_kept() {
+        for refused in [false, true] {
+            let state = ClipboardState::default();
+            let before = state.take_over();
+            announce(&state, Some(false));
+            if refused {
+                state.undo(before);
+            }
+            assert!(state.taken_over(), "refused={refused}");
+        }
+    }
+
+    #[test]
+    fn a_refused_set_restores_what_was_there() {
+        let state = ClipboardState::default();
+        let before = state.take_over();
+        state.undo(before);
+        assert_eq!(state.owner(), None);
+
+        announce(&state, Some(false));
+        let before = state.take_over();
+        assert!(!state.taken_over(), "ours while the set is under way");
+        state.undo(before);
+        assert!(state.taken_over());
+    }
+
+    #[test]
+    fn reading_treats_a_missing_key_as_not_the_owner() {
+        let owner = |is_owner| (Vec::new(), is_owner);
+        assert!(is_ours(&owner(Some(true))));
+        assert!(!is_ours(&owner(Some(false))));
+        assert!(!is_ours(&owner(None)));
     }
 
     #[test]
