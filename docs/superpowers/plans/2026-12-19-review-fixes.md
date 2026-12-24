@@ -680,6 +680,7 @@ git commit -m "fix(linux): leave the clipboard alone when the user copied someth
 - Modify: `iOS/RemoteKeyboardApp/TutorialView.swift`（「密碼保護」section）
 - Modify: `iOS/RemoteKeyboardApp/KeyboardPreviewView.swift`（非 Mac ready 預覽狀態的 `detail`）
 - Modify: `README.md` L19、L70；`README.en.md` 對應兩處
+- Modify: `docs/manual/01-before-you-start.md`、`06-using-the-keyboard.md` 與英文版（寫明密碼欄保護只在 Mac）
 - Test: `Packages/RemoteKeyboardCore/Tests/RemoteKeyboardCoreTests/StatusLineTests.swift`
 - Modify: `docs/superpowers/verification/2026-12-19-review-fixes.md`
 
@@ -710,7 +711,7 @@ Expected: FAIL。
 
 - [ ] **Step 4: App 四處**
 
-`PairingView` 在 `Text(host.platform.displayName)` 下方，`focusGuardNotice` 非 `nil` 時加一行 `.foregroundStyle(.orange)` 的 `Text`；`HomeView.row` 的 footnote 改為 `displayName` 加（非 `nil` 時）「・」與 `focusGuardShortNotice`。`TutorialView` 的「密碼保護」section 在原兩行後加一行「Windows 與 Linux 電腦沒有這項保護，文字會送到最前面的視窗，包括密碼欄。」。`KeyboardPreviewView` 中 ready 的非 Mac 預覽狀態，`detail` 由「電腦」改為「電腦（無密碼欄保護）」。
+`PairingView` 在 `Text(host.platform.displayName)` 下方，`focusGuardNotice` 非 `nil` 時加一行 `.foregroundStyle(.orange)` 的 `Text`；`HomeView.row` 的 footnote 改為 `displayName` 加（非 `nil` 時）「・」與 `focusGuardShortNotice`。`TutorialView` 的「密碼保護」section 在原兩行後加一行「Windows 與 Linux 電腦沒有密碼欄保護，文字會送到最前面的視窗，包括密碼欄。」。`KeyboardPreviewView` 中 ready 的非 Mac 預覽狀態，`detail` 由「電腦」改為「電腦（無密碼欄保護）」。
 
 - [ ] **Step 5: README**
 

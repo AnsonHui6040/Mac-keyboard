@@ -16,7 +16,7 @@ The app and the install tutorial video are in Traditional Chinese. The whole use
 - Input methods: English, symbols, Chinese handwriting and Quick (速成), a simplified form of Cangjie.
 - Trackpad (觸控板): move, click, double-click, right-click, drag and scroll.
 - First-time guide and tutorial: the first time you open the app, a four-page introduction appears, which you can skip. After that, open Tutorial (使用教學) in the app. The panel in the Mac menu bar also has Tutorial (使用教學).
-- Password protection (Mac): fields that the system marks as password fields, Secure Input and the Mac's lock screen receive no text. Windows and Linux do not have this protection. For other cases, see "Privacy and security" below.
+- Password protection (Mac): fields that the system marks as password fields, Secure Input and the Mac's lock screen receive no text. Windows and Linux have no password-field protection. For other cases, see "Privacy and security" below.
 
 ## Requirements
 

@@ -33,7 +33,7 @@ The "3 sideloaded apps" include any app you installed on this iPhone yourself wi
 |---|---|
 | Never hand over account details | Do not give your Apple Account password or two-factor code to anyone, including the developer |
 | Never send files | When you report a problem, do not send the Pairing File, certificate files or pairing keys |
-| Never type passwords | Do not use this keyboard to type passwords. Ordinary password fields are blocked, but some terminal password prompts, fields inside remote desktop sessions and similar cases cannot be detected |
+| Never type passwords | Do not use this keyboard to type passwords. The Mac blocks ordinary password fields, but some terminal password prompts, fields inside remote desktop sessions and similar cases cannot be detected. Windows and Linux have no password-field protection |
 | Install only from trusted sources | Install only the IPA and zip provided by the developer, and check the SHA-256 before installing |
 
 ## The whole process

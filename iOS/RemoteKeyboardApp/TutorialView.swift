@@ -42,7 +42,7 @@ struct TutorialView: View {
             Section("密碼保護") {
                 Text("Mac 在密碼欄、開啟安全輸入或螢幕鎖定時，Receiver 不會輸入文字，鍵盤顯示「密碼不能輸入」。即時模式打的字不會送出；草稿模式的文字與換行會被丟棄，傳送會被 Mac 拒絕。")
                 Text("這項保護只涵蓋系統標示為密碼欄的欄位，請不要用這個鍵盤輸入密碼。")
-                Text("Windows 與 Linux 電腦沒有這項保護，文字會送到最前面的視窗，包括密碼欄。")
+                Text("Windows 與 Linux 電腦沒有密碼欄保護，文字會送到最前面的視窗，包括密碼欄。")
             }
             Section {
                 if let url = URL(string: AppAbout.manualURL) {
