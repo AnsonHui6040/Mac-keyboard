@@ -2398,3 +2398,106 @@ fn a_paced_text_writes_one_inject_line_and_no_text_in_the_log() {
     let log = rig.log_text();
     assert!(!log.contains('機') && !log.contains('密') && !log.contains('🙂'), "{log}");
 }
+
+#[test]
+fn deleting_a_phone_stops_its_text_midway() {
+    let (mut rig, mut phone) = paced_rig();
+    rig.send_event(&phone, 1, text_kind("abc"));
+    rig.command(UiCommand::DeletePhone([1; 16]));
+    rig.advance(200);
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    assert_eq!(rig.acks(&mut phone), vec![]);
+    assert!(rig.log_text().contains("ev=inputs_dropped count=1 why=phone_deleted"), "{}", rig.log_text());
+}
+
+#[test]
+fn deleting_a_phone_whose_link_is_lost_stops_its_text() {
+    let (mut rig, phone) = paced_rig();
+    rig.send_event(&phone, 1, text_kind("abc"));
+    rig.link_drops(DisconnectReason::Remote);
+    rig.command(UiCommand::DeletePhone([1; 16]));
+    rig.advance(200);
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    assert!(rig.log_text().contains("ev=inputs_dropped count=1 why=phone_deleted"), "{}", rig.log_text());
+    let inject = lines_of(&rig, "inject");
+    assert!(inject.len() == 1 && inject[0].contains("units=1") && inject[0].contains("result=dropped"), "{inject:?}");
+}
+
+/// Phone 1's text "abc" is left over from a lost link, after its first character; phone 2 is connected and has sent "z".
+fn leftover_and_a_second_phone() -> (Rig, PhoneHandshake, KeyboardEvent) {
+    let (mut rig, first) = paced_rig();
+    rig.send_event(&first, 1, text_kind("abc"));
+    rig.link_drops(DisconnectReason::Remote);
+    let stored = rig.pair_phone(2);
+    let mut second = rig.authenticate(&stored.pair_key);
+    rig.acks(&mut second);
+    let z = rig.send_event(&second, 2, text_kind("z"));
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    (rig, second, z)
+}
+
+#[test]
+fn deleting_another_phone_leaves_the_text_that_is_being_typed() {
+    // The phone of the left-over text is deleted: that text stops, the connected phone's goes on.
+    let (mut rig, mut second, z) = leftover_and_a_second_phone();
+    rig.command(UiCommand::DeletePhone([1; 16]));
+    for _ in 0..5 {
+        rig.advance(20);
+    }
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("z")]);
+    assert_eq!(rig.acks(&mut second), vec![posted(&z)]);
+    assert!(rig.log_text().contains("ev=inputs_dropped count=1 why=phone_deleted"), "{}", rig.log_text());
+
+    // The connected phone is deleted: the other one's text is typed to the end, the deleted one's is not.
+    let (mut rig, _second, _z) = leftover_and_a_second_phone();
+    rig.command(UiCommand::DeletePhone([2; 16]));
+    for _ in 0..5 {
+        rig.advance(20);
+    }
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b"), text_call("c")]);
+    let inject = lines_of(&rig, "inject");
+    assert!(inject.len() == 1 && inject[0].contains("units=3") && inject[0].contains("result=ok"), "{inject:?}");
+}
+
+#[test]
+fn quitting_after_a_lost_link_types_nothing_more() {
+    let (mut rig, phone) = paced_rig();
+    rig.send_event(&phone, 1, text_kind("abc"));
+    rig.link_drops(DisconnectReason::Remote);
+    rig.command(UiCommand::Quit);
+    rig.advance(200);
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    assert!(rig.log_text().contains("ev=inputs_dropped count=1 why=quit"), "{}", rig.log_text());
+}
+
+#[test]
+fn a_new_session_is_typed_after_the_old_one_still_typing() {
+    // The keyboard was opened anew: a new connection, and numbers from 1 again, while the old session's text is still going
+    // out. (A connection holds one sessionId, so the new one cannot come over the old link.)
+    let (mut rig, phone) = paced_rig();
+    rig.send_event(&phone, 9, text_kind("ab"));
+    rig.link_drops(DisconnectReason::Remote);
+    let stored = rig.store.phones().remove(0);
+    let mut phone = rig.authenticate(&stored.pair_key);
+    rig.acks(&mut phone);
+    let new = KeyboardEvent { event_id: Uuid::from_u128(0xF001), session_id: Uuid::from_u128(0x5E56), ..event(1, text_kind("c")) };
+    rig.send_existing_event(&phone, &new);
+    assert_eq!(rig.acks(&mut phone), vec![], "queued, not out of order");
+    rig.advance(20);
+    rig.advance(20);
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b"), text_call("c")]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&new)]);
+}
+
+#[test]
+fn an_empty_text_between_two_waiting_ones_is_malformed_at_once_and_the_others_keep_their_order() {
+    let (mut rig, mut phone) = paced_rig();
+    let first = rig.send_event(&phone, 1, text_kind("ab"));
+    let empty = rig.send_event(&phone, 2, text_kind(""));
+    let third = rig.send_event(&phone, 3, text_kind("c"));
+    assert_eq!(rig.acks(&mut phone), vec![Ack { event_id: empty.event_id, result: AckResult::Malformed }]);
+    rig.advance(20);
+    rig.advance(20);
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b"), text_call("c")]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&first), posted(&third)]);
+}
