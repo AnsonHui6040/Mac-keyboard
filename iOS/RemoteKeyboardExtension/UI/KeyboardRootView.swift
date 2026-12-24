@@ -30,6 +30,8 @@ struct KeyboardViewState: Equatable {
     var quickShift: Bool = false
     /// Shown over the writing area instead of letting the user write (the model is missing or still importing).
     var handwritingMessage: String?
+    /// Keyed methods: shown in the candidate row instead of candidates while the engine is unavailable.
+    var chineseNotice: String?
     /// Light haptic on every key at touch down. True only when the keyboard has Full Access; the preview passes false.
     var hapticsEnabled: Bool
     /// System key click on every key at touch down. Follows the user's switch only; Full Access is not needed.

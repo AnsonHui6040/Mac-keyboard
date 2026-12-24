@@ -64,6 +64,9 @@ final class KeyboardViewController: UIInputViewController {
     /// created when the Chinese page first needs it. `engineID` is the method it was loaded for.
     private var engine: (any ChineseInputMethod)?
     private var engineID: ChineseInputMethodID?
+    /// The keyed method whose engine or key layout could not load; the candidate row says so while it is the method in
+    /// use. Cleared when an engine loads and when the engine is dropped.
+    private var engineFailed: ChineseInputMethodID?
     private lazy var engineLoader = ChineseEngineLoader(bundle: Bundle(for: KeyboardViewController.self))
     /// Bumped when the keyboard goes away, so a load that finishes after that is not kept.
     private var engineGeneration = 0
@@ -788,15 +791,13 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    private static let keyedUnavailableText = "中文輸入暫時無法使用，請到 App 改用手寫"
-
     /// Loads the engine of the method in use once; keys that arrive meanwhile wait behind `imeQueue`, so none is lost or
     /// reordered. An engine loaded for another method (the setting changed while this process lived on) is released first.
     private func loadEngineIfNeeded() async {
         guard let id = activeChineseMethod, id.isKeyed else { return }
         // No layout file: the page shows the English keys (see `KeyboardRootView`) and says so, like a failed engine.
         guard chineseLayout(for: id) != nil else {
-            showNote(Self.keyedUnavailableText)
+            engineLoadFailed(id)
             return
         }
         if engineID != id {
@@ -809,15 +810,27 @@ final class KeyboardViewController: UIInputViewController {
         let method = await engineLoader.method(for: id)
         guard generation == engineGeneration, activeChineseMethod == id, engine == nil else { return }
         guard let method else {
-            showNote(id == .quick ? "速成字碼表無法載入" : Self.keyedUnavailableText)
+            engineLoadFailed(id)
             return
         }
         engine = method
         engineID = id
+        if engineFailed != nil {
+            engineFailed = nil
+            refreshStatus()
+        }
         #if DEBUG
         showEngineMarker(method is QuickInputMethod ? "swift" : "rime")
         RimeMeasureProbe.shared.setEngine(method is QuickInputMethod ? .swift : .rime, scheme: id)
         #endif
+    }
+
+    /// Remembers the failure for the candidate row. The short note is shown only when the failure is new: this runs again
+    /// on every key, and a repeated note would keep covering the connection status.
+    private func engineLoadFailed(_ id: ChineseInputMethodID) {
+        guard engineFailed != id else { return }
+        engineFailed = id
+        showNote(ChineseEngineNotice.text(page: .chinese, method: id, failed: id))
     }
 
     #if DEBUG
@@ -867,6 +880,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// The keyboard went away: release the librime session; the next appearance loads again.
     private func dropEngine() {
+        engineFailed = nil
         guard activeChineseMethod?.isKeyed == true || engine != nil else { return }
         engineGeneration += 1
         engine = nil
@@ -1079,6 +1093,8 @@ final class KeyboardViewController: UIInputViewController {
         let display = StatusLine.display(
             mode: mode, link: link, receiver: peripheral.latestStatus, paired: peripheral.isPaired, note: note,
             host: peripheral.currentHost, hostCount: peripheral.hostCount, draftNeedsCheck: draft.needsCheck)
+        let chineseNotice = ChineseEngineNotice.text(
+            page: navigator.page, method: activeChineseMethod, failed: engineFailed)
         let built = KeyboardViewState(
             mode: mode,
             transmit: transmit,
@@ -1093,12 +1109,14 @@ final class KeyboardViewController: UIInputViewController {
             linkName: link.name,
             showsGlobe: needsInputModeSwitchKey,
             chineseAvailable: navigator.chineseAvailable,
-            candidates: navigator.page == .chinese ? (isKeyed ? imeOutput.candidates : chinese.candidates) : [],
+            candidates: navigator.page == .chinese && chineseNotice == nil
+                ? (isKeyed ? imeOutput.candidates : chinese.candidates) : [],
             chineseMethod: activeChineseMethod ?? .handwriting,
             chineseLayout: navigator.page == .chinese && isKeyed ? activeChineseMethod.flatMap(chineseLayout(for:)) : nil,
-            composing: navigator.page == .chinese && isKeyed ? imeOutput.composing : "",
+            composing: navigator.page == .chinese && isKeyed && chineseNotice == nil ? imeOutput.composing : "",
             quickShift: navigator.page == .chinese && isKeyed && imeOutput.shift,
             handwritingMessage: navigator.page == .chinese && !isKeyed ? Self.message(for: chinese.modelStatus) : nil,
+            chineseNotice: chineseNotice,
             hapticsEnabled: keyFeedback.haptics, soundEnabled: keyFeedback.sound,
             soundVolume: keyFeedback.soundVolume, customSound: keyFeedback.customSound,
             hapticIntensity: keyFeedback.hapticIntensity,

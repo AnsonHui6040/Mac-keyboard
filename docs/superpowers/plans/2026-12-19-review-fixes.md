@@ -788,8 +788,10 @@ git commit -m "fix(pairing): replace keys in place and commit a Mac re-pairing a
 
 **Files:**
 - Create: `Packages/RemoteKeyboardCore/Sources/RemoteKeyboardCore/Chinese/ChineseEngineNotice.swift`
-- Modify: `iOS/RemoteKeyboardExtension/KeyboardViewController.swift`（`loadEngineIfNeeded`、`syncChineseEngine`、`refreshStatus`）
-- Modify: `iOS/RemoteKeyboardExtension/UI/KeyboardRootView.swift`（`KeyboardViewState` 加欄位、候選列顯示）
+- Modify: `iOS/RemoteKeyboardExtension/KeyboardViewController.swift`（`loadEngineIfNeeded`、`dropEngine`、`refreshStatus`）
+- Modify: `iOS/RemoteKeyboardExtension/UI/KeyboardRootView.swift`（`KeyboardViewState` 加欄位）
+- Modify: `iOS/RemoteKeyboardExtension/UI/TopAreaView.swift`（候選列顯示提示）
+- Modify: `iOS/RemoteKeyboardApp/KeyboardPreviewView.swift`（預覽狀態 `engineNotice`、`engineNoticeQuick`）
 - Test: `Packages/RemoteKeyboardCore/Tests/RemoteKeyboardCoreTests/ChineseEngineNoticeTests.swift`
 - Modify: `docs/superpowers/verification/2026-12-19-review-fixes.md`
 
@@ -811,7 +813,7 @@ func testNoticeShowsOnlyOnTheChinesePageForTheFailedMethod() {
 }
 ```
 
-`KeyboardPage` 的英文頁成員名稱依 `PageNavigator.swift` 實際定義。
+另測：每個鍵碼方案（`isKeyed`）失敗時都有文字；從中文頁開的符號頁回 `nil`；`method` 為 `nil` 回 `nil`。
 
 - [ ] **Step 2: 跑測試確認失敗**
 
@@ -822,7 +824,7 @@ Expected: 編譯失敗。
 
 - [ ] **Step 4: 接到 Extension**
 
-`loadEngineIfNeeded` 的兩個失敗分支（沒有版面檔、`method == nil`）設 `engineFailed = id`，成功載入設 `nil`；`syncChineseEngine` 換方案時清為 `nil`。`refreshStatus` 以 `ChineseEngineNotice.text(page: navigator.page, method: activeChineseMethod, failed: engineFailed)` 填 `chineseNotice`；`KeyboardRootView` 在候選列沒有候選字時顯示它（次要顏色），有 `chineseNotice` 時不顯示組字中的輸入碼。2 秒 `showNote` 保留。原本的 `keyedUnavailableText` 私有常數改用 Core 常數。
+`loadEngineIfNeeded` 的兩個失敗分支（沒有版面檔、`method == nil`）設 `engineFailed = id`，成功載入設 `nil` 並更新畫面；`dropEngine` 清為 `nil`（下次出現時重試）。換方案不需另外清除：提示只在 `engineFailed` 等於目前方案時顯示。`engineID != id` 分支不可清除：失敗時 `engineID` 為 `nil`，每個按鍵都會進入該分支。`refreshStatus` 以 `ChineseEngineNotice.text(page: navigator.page, method: activeChineseMethod, failed: engineFailed)` 填 `chineseNotice`，非 `nil` 時 `composing` 為空、候選字為空。`TopAreaView` 在候選列顯示它（次要顏色、14 pt、單行、`rk.ime.notice`、不接收觸控），不改列數與鍵盤高度。2 秒 `showNote` 保留，但每次失敗只顯示一次（`engineFailed` 原本不是該方案時），避免每個按鍵都蓋住連線狀態；短訊文字取自同一函式（`page: .chinese`），與候選列一致。原本的 `keyedUnavailableText` 私有常數與速成的行內字串改用 Core 常數。
 
 - [ ] **Step 5: 跑測試確認通過**
 

@@ -187,6 +187,8 @@ final class TopAreaView: UIView {
 
     private let candidateRow = UIView()
     private let candidateBar = CandidateBarView()
+    /// Over the candidate bar while the keyed method's engine is unavailable.
+    private let noticeLabel = UILabel()
     private let stack = UIStackView()
     #if DEBUG
     /// T13: a 2-second press on the status label (Remote mode) turns the dictation probe on or off.
@@ -237,6 +239,8 @@ final class TopAreaView: UIView {
         // The keyed methods have their candidates here; the handwriting page draws its own over the writing area.
         let isKeyed = state.page == .chinese && state.chineseMethod.isKeyed
         candidateBar.setCandidates(isKeyed ? state.candidates : [], composing: isKeyed ? state.composing : "")
+        noticeLabel.text = isKeyed ? state.chineseNotice : nil
+        noticeLabel.isHidden = noticeLabel.text == nil
     }
 
     /// Status texts up to this many characters are kept on one line (the cell is one fifth of the width, 68 to 71 pt).
@@ -383,7 +387,7 @@ final class TopAreaView: UIView {
         sendButton.setTitleColor(.tertiaryLabel, for: .disabled)
     }
 
-    /// The Quick candidates, a strip that fills the row.
+    /// The Quick candidates, a strip that fills the row; the engine notice lies over the same area.
     private func buildCandidateRow() {
         candidateBar.translatesAutoresizingMaskIntoConstraints = false
         candidateRow.addSubview(candidateBar)
@@ -392,6 +396,24 @@ final class TopAreaView: UIView {
             candidateBar.trailingAnchor.constraint(equalTo: candidateRow.trailingAnchor),
             candidateBar.topAnchor.constraint(equalTo: candidateRow.topAnchor),
             candidateBar.bottomAnchor.constraint(equalTo: candidateRow.bottomAnchor)
+        ])
+
+        noticeLabel.font = .systemFont(ofSize: 14)
+        noticeLabel.textColor = .secondaryLabel
+        noticeLabel.textAlignment = .center
+        noticeLabel.numberOfLines = 1
+        noticeLabel.adjustsFontSizeToFitWidth = true
+        noticeLabel.minimumScaleFactor = 0.7
+        noticeLabel.accessibilityIdentifier = "rk.ime.notice"
+        noticeLabel.isUserInteractionEnabled = false
+        noticeLabel.isHidden = true
+        noticeLabel.translatesAutoresizingMaskIntoConstraints = false
+        candidateRow.addSubview(noticeLabel)
+        NSLayoutConstraint.activate([
+            noticeLabel.leadingAnchor.constraint(equalTo: candidateRow.leadingAnchor, constant: 12),
+            noticeLabel.trailingAnchor.constraint(equalTo: candidateRow.trailingAnchor, constant: -12),
+            noticeLabel.topAnchor.constraint(equalTo: candidateRow.topAnchor),
+            noticeLabel.bottomAnchor.constraint(equalTo: candidateRow.bottomAnchor)
         ])
     }
 }

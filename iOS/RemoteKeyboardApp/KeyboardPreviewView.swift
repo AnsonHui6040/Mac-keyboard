@@ -9,7 +9,9 @@ import UIKit
 /// `handwriting` (Remote mode, Chinese page with sample ink and nine candidates 禾 乐 木 夭 米 未 朱 末 林),
 /// `handwritingLocal` (the same in Local mode, where the top area is two rows), `handwritingEmpty` (nothing written
 /// yet), `handwritingNoModel` (the model is missing), `quick` (T12b: Chinese page with the Quick radical keys, nothing typed),
-/// `quickComposing` (the code 日月 and its candidates), `dictationProbe` (T13 checklist panel over the English letter rows),
+/// `quickComposing` (the code 日月 and its candidates), `engineNotice` (the Pinyin page with the engine unavailable: the
+/// notice in the candidate row), `engineNoticeQuick` (the same for Quick, with its own text),
+/// `dictationProbe` (T13 checklist panel over the English letter rows),
 /// `trackpad` (the touchpad page, ready), `trackpadDenied` (the same with the Mac not allowing it), `remoteTrackpadKey`
 /// (the English page with the 觸控板 key usable), `connected` (green 已連接, 觸控板 usable), `disconnected` (red 未連接,
 /// 觸控板 grey), `unpaired` (尚未配對), `statusNote` (a two-line note in the status cell), `handwritingDisconnected` (the
@@ -84,7 +86,7 @@ private struct KeyboardPreviewRepresentable: UIViewRepresentable {
             ready: Bool = true, draft: DraftBuffer = DraftBuffer(),
             status: StatusLine.Display? = StatusLine.Display(text: StatusLine.connectedText, tone: .connected),
             detail: String = "Mac → TextEdit", link: String = "connected", trackpad: Bool = true, candidates: [String] = [], message: String? = nil,
-            method: ChineseInputMethodID = .handwriting, composing: String = ""
+            method: ChineseInputMethodID = .handwriting, composing: String = "", notice: String? = nil
         ) -> KeyboardViewState {
             let layout = method.layoutID.flatMap { BundledLayouts.load($0, bundle: .main) }
             return KeyboardViewState(
@@ -93,7 +95,7 @@ private struct KeyboardPreviewRepresentable: UIViewRepresentable {
                     showsCandidates: page == .chinese && method.isKeyed),
                 draft: draft, status: status, statusDetail: detail, linkName: link,
                 showsGlobe: true, chineseAvailable: true, candidates: candidates, chineseMethod: method, chineseLayout: layout,
-                composing: composing, handwritingMessage: message, hapticsEnabled: false,
+                composing: composing, handwritingMessage: message, chineseNotice: notice, hapticsEnabled: false,
                 soundEnabled: false, trackpadAvailable: trackpad)
         }
         func draft(_ text: String, cursorBack: Int = 0) -> DraftBuffer {
@@ -142,6 +144,13 @@ private struct KeyboardPreviewRepresentable: UIViewRepresentable {
                 make(
                     page: .chinese, candidates: ["明", "盟", "萌", "盼", "朋", "胡", "朗", "有", "肌"], method: .quick,
                     composing: "日月"),
+                .off)
+        case "engineNotice", "engineNoticeQuick":
+            let method: ChineseInputMethodID = name == "engineNotice" ? .pinyin : .quick
+            return (
+                make(
+                    page: .chinese, method: method,
+                    notice: ChineseEngineNotice.text(page: .chinese, method: method, failed: method)),
                 .off)
         case "dictationProbe":
             var state = make()
