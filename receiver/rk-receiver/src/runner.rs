@@ -102,6 +102,7 @@ pub async fn run_with_wifi(
     };
     let mut buf = [0u8; WIFI_BUFFER_LEN];
     let mut guard = RecvGuard::new();
+    let mut typing = TypingTimer::default();
     loop {
         if !dispatch(effects, &link_commands, &ui, wifi.as_ref(), &mut app).await {
             return;
@@ -127,6 +128,7 @@ pub async fn run_with_wifi(
                 }
             },
             () = sleep_or_forever(wait) => (app.on_tick(), false),
+            () = typing.due(app.next_piece_wake_ms(), clock.mono_ms()) => (app.on_tick(), false),
         };
         let delivered = dispatch(next, &link_commands, &ui, wifi.as_ref(), &mut app).await;
         if quit || !delivered {
@@ -140,6 +142,40 @@ async fn sleep_or_forever(wait: Option<Duration>) {
     match wait {
         Some(duration) => tokio::time::sleep(duration).await,
         None => std::future::pending().await,
+    }
+}
+
+/// The longest wait the typing timer blocks a thread for. A longer one is left to the ordinary sleep: a thread that sleeps
+/// on would hold up shutdown.
+const TYPING_TIMER_MAX_MS: u64 = 100;
+
+/// Wakes the loop for the next typed character. On Windows the runtime's timer has a resolution of about 15.6 ms, which
+/// turns a 20 ms gap into 31 ms; `std::thread::sleep` is precise there, so the wait is done on a blocking thread.
+#[derive(Default)]
+struct TypingTimer {
+    /// The deadline (monotonic ms) being slept towards, and the thread doing it.
+    armed: Option<(u64, tokio::task::JoinHandle<()>)>,
+}
+
+impl TypingTimer {
+    /// Ready at `at`; never without a deadline or with one that is far off. Cancel safe: `select!` drops and recreates this
+    /// future at every event, and the sleep already under way for the same deadline is used again, so a flood of events
+    /// does not start a flood of threads.
+    async fn due(&mut self, at: Option<u64>, now: u64) {
+        let Some(at) = at else { return std::future::pending().await };
+        let remaining = at.saturating_sub(now);
+        if remaining > TYPING_TIMER_MAX_MS {
+            return std::future::pending().await;
+        }
+        if !matches!(&self.armed, Some((deadline, _)) if *deadline == at) {
+            let sleep = tokio::task::spawn_blocking(move || std::thread::sleep(Duration::from_millis(remaining)));
+            self.armed = Some((at, sleep));
+        }
+        if let Some((_, sleep)) = &mut self.armed {
+            // It only sleeps: there is no error to look at.
+            let _ = sleep.await;
+        }
+        self.armed = None;
     }
 }
 
@@ -273,6 +309,39 @@ mod tests {
         assert_eq!(command_rx.recv().await, Some(LinkCommand::SetPairingScan(false)));
         task.await.unwrap();
         drop(event_tx);
+    }
+
+    // ---- the typing timer
+
+    #[tokio::test]
+    async fn the_typing_timer_fires_no_earlier_than_its_deadline() {
+        let clock = SystemClock::new();
+        let at = clock.mono_ms() + 30;
+        let mut timer = TypingTimer::default();
+        tokio::time::timeout(Duration::from_secs(2), timer.due(Some(at), clock.mono_ms())).await.expect("it fires");
+        assert!(clock.mono_ms() >= at);
+        assert!(timer.armed.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_typing_timer_keeps_the_sleep_it_has_when_asked_again_for_the_same_deadline() {
+        let mut timer = TypingTimer::default();
+        // Dropped before it is done, as `select!` does when something else happens first.
+        assert!(tokio::time::timeout(Duration::from_millis(1), timer.due(Some(80), 0)).await.is_err());
+        let first = timer.armed.as_ref().expect("a sleep is under way").1.id();
+        assert!(tokio::time::timeout(Duration::from_millis(1), timer.due(Some(80), 0)).await.is_err());
+        assert_eq!(timer.armed.as_ref().unwrap().1.id(), first, "no second thread");
+        assert!(tokio::time::timeout(Duration::from_millis(1), timer.due(Some(90), 0)).await.is_err());
+        assert_ne!(timer.armed.as_ref().unwrap().1.id(), first, "a new deadline, a new sleep");
+    }
+
+    #[tokio::test]
+    async fn the_typing_timer_never_fires_without_a_deadline_or_for_one_far_off() {
+        let mut timer = TypingTimer::default();
+        for at in [None, Some(TYPING_TIMER_MAX_MS + 1)] {
+            assert!(tokio::time::timeout(Duration::from_millis(150), timer.due(at, 0)).await.is_err(), "{at:?}");
+            assert!(timer.armed.is_none(), "no thread for it");
+        }
     }
 
     // ---- Wi-Fi assist: the UDP socket
