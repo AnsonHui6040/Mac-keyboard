@@ -252,7 +252,7 @@ final class KeyboardBLEPeripheral: NSObject {
             && latestStatus?.pointerGrant != nil
     }
 
-    /// Read live, since the limit can change on a connection. `true` with no central: the page shows offline then.
+    /// Read each time rather than kept, in case the limit changes on a connection. `true` with no central: the page shows offline then.
     private var pointerPacketFits: Bool {
         subscribedCentral.map { PointerPayload.fits(maximumUpdateValueLength: $0.maximumUpdateValueLength) } ?? true
     }
