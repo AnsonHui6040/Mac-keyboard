@@ -34,7 +34,7 @@ public enum TrackpadPage {
             // A status without a grant is a Mac whose switch is off (or an older Receiver): it will not open.
             guard let status else { return .connecting }
             if status.pointerGrant == nil { return .denied }
-            return .connecting
+            return packetFits ? .connecting : .failed
         }
     }
 

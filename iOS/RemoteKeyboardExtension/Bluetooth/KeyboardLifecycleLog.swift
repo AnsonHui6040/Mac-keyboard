@@ -47,6 +47,8 @@ enum KeyboardLifecycleLog {
         case wifiListener(portPresent: Bool)
         case wifiPathUp
         case wifiPathDown(reason: WifiPathDownReason)
+        /// The touchpad was not opened: one notification cannot carry a whole pointer packet. The central's limit only.
+        case pointerTooShort(maxUpdateValueLength: Int)
     }
 
     private static let logger = Logger(subsystem: "com.ansonhui.remotekeyboard", category: "lifecycle")
@@ -106,6 +108,8 @@ enum KeyboardLifecycleLog {
             logger.notice("wifi path up")
         case .wifiPathDown(let reason):
             logger.notice("wifi path down reason=\(reason.rawValue, privacy: .public)")
+        case .pointerTooShort(let length):
+            logger.notice("pointer too short maxUpdateValueLength=\(length, privacy: .public)")
         }
     }
 
