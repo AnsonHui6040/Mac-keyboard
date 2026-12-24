@@ -7,6 +7,24 @@ import Foundation
 public enum HostPlatform: String, Codable, Equatable, Sendable { case mac, windows, linux }
 public enum PhonePlatform: String, Codable, Equatable, Sendable { case ios, android }
 
+extension HostPlatform {
+    /// What to tell the user about a receiver that cannot detect password fields; `nil` for the Mac, which can.
+    public var focusGuardNotice: String? {
+        switch self {
+        case .mac: return nil
+        case .windows, .linux: return "沒有密碼欄保護：文字會送到最前面的視窗"
+        }
+    }
+
+    /// The same in a few words, for the host list.
+    public var focusGuardShortNotice: String? {
+        switch self {
+        case .mac: return nil
+        case .windows, .linux: return "沒有密碼欄保護"
+        }
+    }
+}
+
 public enum IdentityName {
     /// Longest name on the wire, in UTF-8 bytes.
     public static let maxBytes = 32

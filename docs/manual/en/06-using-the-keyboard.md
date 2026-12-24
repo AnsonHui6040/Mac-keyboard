@@ -164,6 +164,8 @@ When the connection is unstable, text can go missing or be duplicated. Check imp
 
 ## How passwords are handled
 
+The protection below works on the Mac only. Windows and Linux have no password-field protection: text goes to the window that is in front, password fields included.
+
 For safety, in the following cases the Receiver on the Mac does not type text, and the keyboard shows password entry blocked (密碼不能輸入).
 
 | Case | Details |

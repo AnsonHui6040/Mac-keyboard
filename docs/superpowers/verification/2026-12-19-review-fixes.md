@@ -13,7 +13,7 @@
 - Task 4：新 controller 接手連線時延續佇列（R2-2）
 - Task 5：Windows 逐字等待移到 App 計時器（R4）
 - Task 6：Linux 貼上後只還原仍屬本次的剪貼簿（R5）
-- Task 7：未開始
+- Task 7：非 Mac 主機明示沒有密碼欄保護（R5 說明）
 - Task 8：未開始
 - Task 9：未開始
 - Task 10：未開始
@@ -329,3 +329,48 @@ iPhone 17 Pro（iOS 27.3）裝 `3c885af` Release，Mac（macOS 27.3）裝 `56232
 | 輸入長段中文途中另外複製文字：剪貼簿保留新複製的文字 | 同上 | TBD |
 | portal 還原失敗：剪貼簿沒有輸入過的文字 | 同上 | TBD |
 | 開啟剪貼簿管理工具重做第一項 | 同上 | TBD |
+
+## Task 7：非 Mac 主機明示沒有密碼欄保護（R5 說明）
+
+### 改了什麼
+
+- 配對確認頁：對方是 Windows 或 Linux 時，平台名稱下方以橙色顯示「沒有密碼欄保護：文字會送到最前面的視窗」。
+- 已配對電腦清單：Windows 與 Linux 的平台名稱後加「・沒有密碼欄保護」。
+- 使用教學、README（中、英）、使用手冊第 1 與第 6 章（中、英）寫明密碼欄保護只在 Mac 有效。手冊第 1 章先前寫「一般密碼欄會被擋下」，對 Windows 與 Linux 不正確，已更正。
+- `StatusLine.text` 在非 Mac 主機就緒時加「（無密碼欄保護）」。這行文字只在 DEBUG 版作為無障礙標籤；Release 版的鍵盤狀態格沒有改，仍顯示「已連接」。
+- 傳送文字的行為不變。
+
+### 自動驗證
+
+在 Anson 的 Mac 上執行（Xcode 27.3）。
+
+| 項目 | commit | 結果 |
+|---|---|---|
+| RED | `f3250b7` | StatusLineTests 50 個測試，新增的 3 個失敗，如預期 |
+| GREEN（最終程式） | `6226981` | `--only core` 1286/0；`--only ios` BUILD SUCCEEDED |
+
+模擬器畫面（iPhone 18 Pro，iOS 27.0）：模擬器沒有藍牙，所以用暫時 patch 提供假主機資料，沒有改被測的畫面，patch 沒有提交。以下是模擬器結果，不是實機 PASS。
+
+| 畫面 | 結果 |
+|---|---|
+| 配對確認頁（`evidence/R5-pairing-notice.png`） | 提示完整 |
+| 配對確認頁，最大字體（`evidence/R5-pairing-notice-large-text.png`） | 提示分 4 行，靠左，沒有截斷 |
+| 配對確認頁，深色模式 | 橙字清楚可讀（只檢查，沒有保留截圖） |
+| 電腦清單（`evidence/R5-host-list.png`） | Windows、Linux 有提示，Mac 沒有 |
+| 電腦清單，最大字體與 32 byte 名稱（`evidence/R5-host-list-large-text.png`） | 名稱分 3 行、副標分 2 行，靠左，沒有截斷 |
+| 使用教學「密碼保護」（`evidence/R5-tutorial-notice.png`） | 新增的一句完整 |
+
+獨立審查：APPROVE。採納：把「沒有這項保護」改為「沒有密碼欄保護」，避免連鎖定畫面也包括在內；更正手冊第 1、6 章。
+
+已知限制：
+- 使用者打字時，鍵盤上看不到這項提示；提示只在 App 與文件。
+- Windows 與 Linux 接收端的配對視窗沒有這項提示。
+- 手冊第 5 章的配對步驟未提及新的橙色提示，下次發佈時一併更新。
+
+### 實機驗證
+
+| 項目 | 平台 | 狀態 |
+|---|---|---|
+| 配對 Windows 11：確認頁有橙色提示，配對後清單有「・沒有密碼欄保護」 | iPhone＋Windows 11 | TBD |
+| 同上，配對 Ubuntu | iPhone＋Ubuntu 26.04 | TBD |
+| 配對 Mac：沒有上述提示 | iPhone＋Mac | TBD |
