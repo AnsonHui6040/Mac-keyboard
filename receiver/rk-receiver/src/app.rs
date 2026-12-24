@@ -114,6 +114,8 @@ struct Conn {
 /// A typed event waiting for, or in the middle of, its turn. It has no `Debug`: it holds the user's text.
 struct PendingInput {
     conn_id: u64,
+    /// The phone it came from, so that deleting that phone stops it, connected or not.
+    phone_id: Option<[u8; 16]>,
     event: KeyboardEvent,
     /// Bytes of a text already typed; above zero, part of it is on the screen.
     offset: usize,
@@ -624,7 +626,8 @@ impl App {
                 // Not recorded: the same event may be taken later.
                 return self.report_event(conn.id, Some(conn), event, AckResult::InjectFailed, false, fx);
             }
-            self.pending_inputs.push_back(PendingInput { conn_id: conn.id, event: event.clone(), offset: 0, units: 0, started_ms: 0 });
+            let phone_id = conn.phone.as_ref().map(|(id, _)| *id);
+            self.pending_inputs.push_back(PendingInput { conn_id: conn.id, phone_id, event: event.clone(), offset: 0, units: 0, started_ms: 0 });
             self.pump_inputs(Some(conn), fx);
             return;
         }
@@ -701,15 +704,18 @@ impl App {
         self.finish_event(input.conn_id, conn, &input.event, inject_result(result), fx);
     }
 
-    /// Forgets everything that has not been typed yet: nothing of it is typed after this returns. The text that was under way
-    /// is remembered as failed, so that a resend cannot type its beginning twice. No acks.
-    fn drop_pending_inputs(&mut self, why: &'static str) {
-        let count = self.pending_inputs.len();
-        if let Some(first) = self.pending_inputs.front().filter(|p| p.offset > 0) {
+    /// Forgets what has not been typed yet, of one phone or (`None`) of all: nothing of it is typed after this returns. A
+    /// text that was under way is remembered as failed, so that a resend cannot type its beginning twice. No acks.
+    fn drop_pending_inputs(&mut self, why: &'static str, phone: Option<&[u8; 16]>) {
+        let goes = |p: &PendingInput| phone.is_none_or(|id| p.phone_id.as_ref() == Some(id));
+        // Only the first one can be under way.
+        if let Some(first) = self.pending_inputs.front().filter(|p| p.offset > 0 && goes(p)) {
             self.dedup.record(&first.event, AckResult::InjectFailed);
             self.injector.text_done(first.units, first.started_ms, "dropped");
         }
-        self.pending_inputs.clear();
+        let before = self.pending_inputs.len();
+        self.pending_inputs.retain(|p| !goes(p));
+        let count = before - self.pending_inputs.len();
         if count > 0 {
             self.log.info("inputs_dropped", None, &[("count", Value::U(count as u64)), ("why", Value::S(why))]);
         }
@@ -927,10 +933,9 @@ impl App {
         false
     }
 
-    /// Ends a connection the application let go of without any failure. Text still waiting is not typed any more (a link
-    /// that is merely lost does not come here: what has arrived is typed to the end).
-    fn release(&mut self, conn: Conn, why: &'static str, fx: &mut Vec<Effect>) {
-        self.drop_pending_inputs(why);
+    /// Ends a connection the application let go of without any failure. It leaves the text still waiting alone: whoever
+    /// means that to stop (停止, deleting the phone, quit) drops it, connected or not.
+    fn release(&mut self, conn: Conn, fx: &mut Vec<Effect>) {
         fx.push(Effect::Link(LinkCommand::Disconnect));
         self.end_connection(&conn, DisconnectReason::Local, fx);
     }
@@ -1042,11 +1047,11 @@ impl App {
         fx.push(Effect::Link(LinkCommand::SetScanning(false)));
         self.close_pairing_window(fx);
         // With or without a connection: a lost link may have left text behind.
-        self.drop_pending_inputs("stopped");
+        self.drop_pending_inputs("stopped", None);
         match self.conn.take() {
             Some(conn) => {
                 self.say_bye(&conn, fx);
-                self.release(conn, "stopped", fx);
+                self.release(conn, fx);
             }
             None => self.log.info("scan_stop", None, &[]),
         }
@@ -1072,13 +1077,15 @@ impl App {
             return;
         }
         self.log.info("phone_deleted", None, &[("phones", Value::U(self.store.phones().len() as u64))]);
+        // Before looking at the connection: its text may be left over from a link that is gone.
+        self.drop_pending_inputs("phone_deleted", Some(id));
         let Some(conn) = self.conn.take() else { return };
         let is_that_phone = conn.phone.as_ref().is_some_and(|(phone, _)| phone == id);
         let still_handshaking = conn.route == Route::Selected && !conn.handshake.is_authenticated();
         if is_that_phone || still_handshaking {
             // A handshake in progress holds a copy of the key that was just deleted.
             self.say_bye(&conn, fx);
-            self.release(conn, "phone_deleted", fx);
+            self.release(conn, fx);
         } else {
             self.conn = Some(conn);
         }
@@ -1086,9 +1093,10 @@ impl App {
 
     fn quit(&mut self, fx: &mut Vec<Effect>) {
         self.close_pairing_window(fx);
+        self.drop_pending_inputs("quit", None);
         if let Some(conn) = self.conn.take() {
             self.say_bye(&conn, fx);
-            self.release(conn, "quit", fx);
+            self.release(conn, fx);
         }
     }
 
