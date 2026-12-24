@@ -84,6 +84,14 @@ For how to build, the project status and the release scripts, see [docs/DEVELOPM
 
 This software is a test version provided as is, without any express or implied warranty. To the maximum extent permitted by law, the developer is not liable for any damage caused by using or being unable to use this software, including lost data, wrong input, or input into the wrong window. Do not use it where errors cannot be tolerated, such as medical use or financial transactions.
 
-© 2026 AnsonHui6040. All rights reserved. You may not modify or redistribute this software or its source code without permission. Third-party components are provided under their own licenses.
+### Intellectual Property Notice
+
+© 2026 AnsonHui6040. All rights reserved.
+
+Individuals may download, build, install and use this software free of charge for personal, non-commercial purposes. You need the rights holder’s prior written permission to modify or redistribute this software or its source code, use it commercially, or integrate this project’s code or components into other products or services.
+
+The rights holder reserves all applicable rights to apply for patents and all patent rights relating to this project’s technology, including Bluetooth communication, adaptive pointer processing and input event scheduling. This notice grants no patent license beyond what is necessary for the permitted use above.
+
+Third-party components remain subject to their own licenses. This notice does not limit rights that cannot be excluded under applicable law or rights granted under the GitHub Terms of Service.
 
 Apple, iPhone, Mac, Google, ML Kit and SideStore belong to their respective owners. This project is not affiliated with or endorsed by any of these companies or projects.
