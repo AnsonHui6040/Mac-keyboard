@@ -12,6 +12,14 @@ final class OutboundSessionTests: XCTestCase {
         XCTAssertEqual(s.sender.sessionId, id)
         XCTAssertEqual(s.queue.pendingCount, 2)
         XCTAssertEqual(s.sender.pendingCount, 1)
+        XCTAssertEqual(s.sender.make(.text("b"), focusEpoch: 1).seq, 2)
+        var handed: [Data] = []
+        s.queue.drain { frame in
+            handed.append(frame)
+            return true
+        }
+        XCTAssertEqual(handed, [Data([1]), Data([2])])
+        XCTAssertEqual(s.queue.pendingCount, 0)
     }
 
     func testHandOverWithoutALiveLinkStartsFreshAndReportsWhatWasLeft() {
