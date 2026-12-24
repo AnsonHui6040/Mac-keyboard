@@ -455,7 +455,7 @@ Expected: 編譯失敗（`OutboundSession` 未定義）。
 
 - [ ] **Step 4: 接到 `KeyboardBLEPeripheral`**
 
-`private var outbound = OutboundSession()`；原 `sender`、`queue` 兩個 stored property 改成轉到 `outbound.sender`、`outbound.queue` 的 computed property（get／set），其餘 27 處用法不動。`startSession()` 改為 `let dropped = outbound.handOver(linkCanSendEvents: handshake?.canSendEvents == true)`，`dropped.count > 0` 時寫 `KeyboardLifecycleLog` 一個只含數量的事件（新增 case `.sessionDropped(unanswered: Int)`）。`endSession()` 先 `handshake = nil` 再呼叫 `startSession()` 的順序不變，所以一定走重置分支。`dropped.draft` 非空時，在 `appear(...)` 設定新 callback 之後呼叫 `onUnconfirmedDraft`。更新 `startSession()` 與 `appear(...)` 的註解。
+`private var outbound = OutboundSession()`；移除原 `sender`、`queue` 兩個 stored property，事件 sender 與 frame 佇列的用法改為直接寫 `outbound.sender`、`outbound.queue`（不用 get／set 的 computed property：每次修改都會複製整個佇列陣列）。`queue.drain` 的 closure 內不得讀寫 `outbound`（獨佔存取）。`pointerSender` 的區域變數 `sender` 是另一個物件，不要改。`startSession()` 改為 `let dropped = outbound.handOver(linkCanSendEvents: handshake?.canSendEvents == true)`，`dropped.count > 0` 時寫 `KeyboardLifecycleLog` 一個只含數量的事件（新增 case `.sessionDropped(unanswered: Int)`）。`endSession()` 先 `handshake = nil` 再呼叫 `startSession()` 的順序不變，所以一定走重置分支。`dropped.draft` 非空時，在 `appear(...)` 設定新 callback 之後呼叫 `onUnconfirmedDraft`。更新 `startSession()` 與 `appear(...)` 的註解。
 
 - [ ] **Step 5: 跑測試確認通過**
 
@@ -464,7 +464,7 @@ Expected: PASS；build 成功。
 
 - [ ] **Step 6: 驗收紀錄 Task 4 節**
 
-實機 TBD：草稿送出 2,000 字的同時切到另一個 App 再切回（觸發新 controller），Mac 收到完整文字或在 log 看到可解釋的結果，不出現重組逾時。
+實機 TBD：草稿上限是 1,000 字，而且佇列通常在數十 ms 內清空，手動切換 App 很難剛好落在這段時間。改用數百行短行的草稿，送出同時切換 App；只有手機 log 出現 `hadPrevious=true` 且之前沒有 disappear，才算測到本 Task。Mac 收到完整文字，或文字回到草稿並有提示，不出現重組逾時。
 
 - [ ] **Step 7: Commit**
 
@@ -480,6 +480,7 @@ git commit -m "fix(keyboard): a new controller on a live link continues the queu
 **Files:**
 - Modify: `receiver/rk-receiver/src/app.rs`
 - Modify: `receiver/rk-receiver/src/platform/windows.rs`（`make_injector` 改用 `WindowsInjector::new(0)`）
+- Modify: `docs/protocol/v4.md`（§7.4 `ping`／`probe` 的回覆次序）
 - Test: `receiver/rk-receiver/src/app/tests.rs`（`Rig` 預設 `char_gap_ms = Some(0)`；新增 `Rig::with_char_gap(ms)`）
 - Modify: `docs/superpowers/verification/2026-12-19-review-fixes.md`
 
@@ -498,7 +499,7 @@ git commit -m "fix(keyboard): a new controller on a live link continues the queu
 - 連線釋放（`release`）或 `SetReceiving(false)`：清空 `pending_inputs`；在途事件記錄去重為 `InjectFailed`（已注入部分無法收回），不送 ACK。
 - 去重檢查前，若 `pending_inputs` 已有同一 `event_id`：忽略此封包（不注入、不 ACK，原事件完成時會回）。
 - 佇列已滿：該事件立即 ACK `InjectFailed`，不排入、不記錄去重。
-- Ping、Probe、PointerOpen、PointerClose 不排隊，照現行立即處理與 ACK。
+- Ping、Probe、PointerOpen、PointerClose 不排隊，照現行立即處理與 ACK。`docs/protocol/v4.md` §7.4 目前寫 `ping` 與 `probe` 和其他事件依序處理後才回覆，本 Task 要把該行改為允許主機在輸入文字途中先回 `pong`（線上格式不變）。這樣長文字不會令手機 2 秒的存活探測過期（Task 4 審查發現）。
 
 - [ ] **Step 1: `Rig` 預設無間隔**
 

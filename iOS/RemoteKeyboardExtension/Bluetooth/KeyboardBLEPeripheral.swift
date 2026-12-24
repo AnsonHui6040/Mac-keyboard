@@ -40,10 +40,10 @@ final class KeyboardBLEPeripheral: NSObject {
     /// always break the link, so ids stay unique across sessions on the same link. Wraps at 65,536.
     private var messageId: UInt16 = 0
 
-    // Send path. All of this belongs to one keyboard appearance and is reset when it starts or ends.
-    /// Builds each event (session id, seq, epoch) and counts the keys the Receiver has not answered yet.
-    private var sender = EventSender(sessionId: UUID())
-    private var queue = NotifyQueue()
+    // Send path. It belongs to the connection: a replacement controller on a live link inherits it.
+    /// The sender builds each event (session id, seq, epoch) and counts the keys the Receiver has not answered yet; the
+    /// queue holds the frames the radio has not taken yet.
+    private var outbound = OutboundSession()
     private var subscribedCentral: CBCentral?
     /// Which central the handshake belongs to. Anything else that subscribes or writes is ignored once it is authenticated.
     private var binding = CentralBinding()
@@ -158,7 +158,7 @@ final class KeyboardBLEPeripheral: NSObject {
             && measureChannels != nil && latestStatus?.measure == true
     }
 
-    var hasQueuedFrames: Bool { queue.pendingCount > 0 }
+    var hasQueuedFrames: Bool { outbound.queue.pendingCount > 0 }
 
     /// Hands one sealed measurement packet to `updateValue`. `false` when the radio refused it or no central is subscribed.
     func sendChannelPacket(_ packet: Data) -> Bool {
@@ -556,8 +556,9 @@ final class KeyboardBLEPeripheral: NSObject {
     /// Whether `owner` is the controller that currently holds the peripheral.
     func isOwner(_ owner: UUID) -> Bool { ownership.isOwner(owner) }
 
-    /// `owner` takes the callbacks and feeds `.appeared`. A claim by a new owner starts a new session (id, seq,
-    /// queue) but keeps a live subscription, so a replacement controller does not drop an established link.
+    /// `owner` takes the callbacks and feeds `.appeared`. A claim by a new owner keeps a live subscription, so a
+    /// replacement controller does not drop an established link; on an authenticated one it also continues the session
+    /// (id, seq, queued frames). Otherwise a new session starts, and draft text still unanswered goes to the new owner.
     func appear(
         owner: UUID, hasFullAccess: Bool,
         onStateChange: @escaping (KeyboardLinkState) -> Void,
@@ -570,9 +571,11 @@ final class KeyboardBLEPeripheral: NSObject {
         // The clock starts when the owning controller's appearance starts. A replacement controller or a repeated
         // appear inside a running appearance keeps the original start.
         var appearanceStarts = tracker.beginIfIdle(atMs: MonotonicClock.nowMs())
+        // Held until the new owner's callbacks are in place: the ones set now still belong to the old controller.
+        var inheritedDraft: [EventKind] = []
         if ownership.claim(owner) {
             KeyboardLifecycleLog.note(.ownerChanged(owner: owner, hadPrevious: hadOwner))
-            if hadOwner { startSession() }
+            if hadOwner { inheritedDraft = startSession().draft }
             appearanceStarts = true
         }
         self.onStateChange = onStateChange
@@ -609,6 +612,8 @@ final class KeyboardBLEPeripheral: NSObject {
                 probeLinkIfConnected()
             }
         }
+        // Last, so the owner reads a settled link state when it refreshes for the text it got back.
+        if !inheritedDraft.isEmpty { self.onUnconfirmedDraft?(inheritedDraft) }
     }
 
     /// Honored only for the current owner; a stale controller's late disappear must not tear down the new owner's link.
@@ -671,17 +676,19 @@ final class KeyboardBLEPeripheral: NSObject {
         binding.clear()
         handshake = nil
         latestStatus = nil
-        queue.removeAll()
+        outbound.queue.removeAll()
         clearPendingService()
         KeyboardLifecycleLog.note(.managerReleasedNoFullAccess)
     }
 
-    /// A fresh id, seq from 1, nothing queued and nothing awaiting an ack. While an authenticated connection is live the
-    /// sender is kept: the Mac pins the first session id a connection carries and ends the connection on any other, so a
-    /// replacement controller on a live link continues the same session (only its queue is cleared).
-    private func startSession() {
-        if handshake?.canSendEvents != true { sender = EventSender(sessionId: UUID()) }
-        queue.removeAll()
+    /// While an authenticated connection is live the sender and its queue are kept: the Mac ends a connection that
+    /// changes session id, and clearing the queue would leave a half-sent message that never completes. Otherwise a fresh
+    /// id, seq from 1, nothing queued and nothing awaiting an ack; what was left unanswered is returned.
+    @discardableResult
+    private func startSession() -> EventSender.Unconfirmed {
+        let dropped = outbound.handOver(linkCanSendEvents: handshake?.canSendEvents == true)
+        if dropped.count > 0 { KeyboardLifecycleLog.note(.sessionDropped(unanswered: dropped.count)) }
+        return dropped
     }
 
     /// Ends a keyboard appearance: the next one is a new peripheral session, with no stale subscription or status.
@@ -707,7 +714,7 @@ final class KeyboardBLEPeripheral: NSObject {
 
     /// Typed keys sent in this appearance and not yet answered by the Mac (probes excluded). The debug burst reads it
     /// to keep a window of unanswered keys.
-    var pendingKeyCount: Int { sender.pendingCount }
+    var pendingKeyCount: Int { outbound.sender.pendingCount }
 
     /// Encodes one semantic key and sends it, or queues it until the transmit queue has room.
     /// Only kind and length are logged.
@@ -715,7 +722,7 @@ final class KeyboardBLEPeripheral: NSObject {
     func send(_ kind: EventKind, fromDraft: Bool = false) -> UUID? {
         // Nothing leaves the phone before the Mac proved the pair key, and then only sealed.
         guard let central = subscribedCentral, let current = handshake, current.canSendEvents else { return nil }
-        let event = sender.make(kind, focusEpoch: latestStatus?.focusEpoch, fromDraft: fromDraft)
+        let event = outbound.sender.make(kind, focusEpoch: latestStatus?.focusEpoch, fromDraft: fromDraft)
         let frames: [Data]
         do {
             let message = try PeripheralCodec.encode(try current.sealEvent(event))
@@ -723,7 +730,7 @@ final class KeyboardBLEPeripheral: NSObject {
             frames = try FrameCodec.split(message, messageId: messageId, maxFrameBytes: central.maximumUpdateValueLength)
         } catch {
             // The router already accepted this key, so say what happened instead of dropping it silently.
-            sender.unsent(event)
+            outbound.sender.unsent(event)
             let tooLarge: Bool
             switch error {
             case EventCodecError.tooLarge, is FrameError: tooLarge = true
@@ -742,7 +749,7 @@ final class KeyboardBLEPeripheral: NSObject {
             reconcileLatency()
         }
         // All frames of one message go into the FIFO together, so another key can never interleave with them.
-        for frame in frames { queue.enqueue(frame) }
+        for frame in frames { outbound.queue.enqueue(frame) }
         if let (key, length) = Self.diagnosticKey(kind) {
             DiagnosticEvent.keySent(kind: key, utf8Length: length).log()
         }
@@ -757,7 +764,7 @@ final class KeyboardBLEPeripheral: NSObject {
               let frames = try? FrameCodec.split(payload, messageId: messageId, maxFrameBytes: central.maximumUpdateValueLength)
         else { return }
         messageId &+= 1
-        for frame in frames { queue.enqueue(frame) }
+        for frame in frames { outbound.queue.enqueue(frame) }
         drain()
     }
 
@@ -828,7 +835,7 @@ final class KeyboardBLEPeripheral: NSObject {
         #if DEBUG
         drainTracked(manager: manager, characteristic: eventCharacteristic, central: central)
         #else
-        queue.drain { frame in
+        outbound.queue.drain { frame in
             manager.updateValue(frame, for: eventCharacteristic, onSubscribedCentrals: [central])
         }
         #endif
@@ -869,13 +876,13 @@ final class KeyboardBLEPeripheral: NSObject {
             // Frames only ever use the radio.
             guard !radioBlocked else { return }
             let blePayload = route == .bluetooth ? payload : nil
-            let hasFrame = queue.pendingCount > 0
+            let hasFrame = outbound.queue.pendingCount > 0
             guard let source = interleave.choose(hasFrame: hasFrame, hasPacket: blePayload != nil) else { return }
             switch source {
             case .frame:
                 var handedOne = false
                 var refused = false
-                queue.drain { frame in
+                outbound.queue.drain { frame in
                     if handedOne { return false }
                     guard manager.updateValue(frame, for: characteristic, onSubscribedCentrals: [central]) else {
                         refused = true
@@ -930,14 +937,14 @@ final class KeyboardBLEPeripheral: NSObject {
         let interleaving = measurement.wantsInterleave
         interleave.mode = measurement.transmitMode
         while true {
-            let hasFrame = queue.pendingCount > 0
+            let hasFrame = outbound.queue.pendingCount > 0
             let hasPacket = interleaving && measurement.hasWaitingPacket
             guard let source = interleave.choose(hasFrame: hasFrame, hasPacket: hasPacket) else { break }
             switch source {
             case .frame:
                 var handedOne = false
                 var refused = false
-                queue.drain { frame in
+                outbound.queue.drain { frame in
                     if handedOne { return false }
                     guard manager.updateValue(frame, for: characteristic, onSubscribedCentrals: [central]) else {
                         refused = true
@@ -952,7 +959,7 @@ final class KeyboardBLEPeripheral: NSObject {
                 }
                 interleave.handed(.frame, otherWaiting: hasPacket)
                 measurement.noteFrameHanded()
-                if queue.pendingCount == 0 { measurement.noteQueueEmpty() }
+                if outbound.queue.pendingCount == 0 { measurement.noteQueueEmpty() }
             case .packet:
                 guard measurement.offerPacket() else { return }
                 interleave.handed(.packet, otherWaiting: hasFrame)
@@ -986,8 +993,8 @@ final class KeyboardBLEPeripheral: NSObject {
     /// ack are not resent into a later connection: draft text goes back to the owner's draft, otherwise the user is told
     /// how many may not have arrived. Must not be reached from `send`, which runs while the owner's draft is being routed.
     private func reportLinkLost() {
-        queue.removeAll()
-        let unconfirmed = sender.linkLost()
+        outbound.queue.removeAll()
+        let unconfirmed = outbound.sender.linkLost()
         guard unconfirmed.count > 0 else { return }
         DiagnosticEvent.keysUnconfirmed(count: unconfirmed.count).log()
         // The draft note wins over the count: it is the one that changes what the user does next.
@@ -1029,7 +1036,7 @@ final class KeyboardBLEPeripheral: NSObject {
             manager.removeAllServices()
             KeyboardLifecycleLog.note(.removeAllServices)
             eventCharacteristic = nil
-            queue.removeAll()
+            outbound.queue.removeAll()
             // The connection went with the service; nothing about it may outlive it.
             dropConnectionState()
         }
@@ -1098,7 +1105,7 @@ extension KeyboardBLEPeripheral: @preconcurrency CBPeripheralManagerDelegate {
         // A subscription, even a repeat one from the same Mac, is a new connection: nothing of the old one carries over.
         cancelProbe()
         latestStatus = nil
-        queue.removeAll()
+        outbound.queue.removeAll()
         subscribedCentral = central
         DiagnosticEvent.centralSubscribed(maxUpdateLength: central.maximumUpdateValueLength).log()
         KeyboardLifecycleLog.note(.subscribed(maxUpdateValueLength: central.maximumUpdateValueLength))
@@ -1145,7 +1152,7 @@ extension KeyboardBLEPeripheral: @preconcurrency CBPeripheralManagerDelegate {
         resetLatency()
         handshake = nil
         latestStatus = nil
-        queue.removeAll()
+        outbound.queue.removeAll()
         feed(.unsubscribed)
     }
 
@@ -1280,7 +1287,7 @@ extension KeyboardBLEPeripheral: @preconcurrency CBPeripheralManagerDelegate {
                 }
                 return
             }
-            sender.acknowledged(ack)
+            outbound.sender.acknowledged(ack)
             // The pong for the liveness probe: the link is alive. Like the reconnect probe it is not a typed key.
             if ack.result == .pong, probe.pongReceived(eventId: ack.eventId) {
                 probeTimer?.invalidate()

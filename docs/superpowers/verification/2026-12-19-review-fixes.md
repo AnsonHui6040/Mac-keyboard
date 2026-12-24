@@ -10,7 +10,7 @@
 - Task 2：Mac 處理中的事件與 ACK 綁定原本連線（R3）
 - Task 3：草稿送出回報真實結果，超大字素不進草稿（R2-1、R2-3）
 - Task 3B：斷線時未確認的草稿段落放回草稿（R2，Anson 2026-12-24 決定）
-- Task 4：未開始
+- Task 4：新 controller 接手連線時延續佇列（R2-2）
 - Task 5：未開始
 - Task 6：未開始
 - Task 7：未開始
@@ -214,3 +214,35 @@ iPhone 17 Pro（iOS 27.3）裝 `3c885af` Release，Mac（macOS 27.3）裝 `56232
 | 重新開始接收：狀態格顯示「請核對草稿」，沒有自動補送；核對後送出，草稿清空並回復「已連接」 | iPhone＋Mac | TBD |
 | 送出瞬間改為關閉 Mac 藍牙：結果相同 | iPhone＋Mac | TBD |
 | 正常送出三行草稿：草稿清空，沒有提示 | iPhone＋Mac | TBD |
+
+## Task 4：新 controller 接手連線時延續佇列（R2-2）
+
+### 改了什麼
+
+- 新增 Core 的 `OutboundSession`，把事件 sender 與 frame 佇列放在一起，由 `handOver(linkCanSendEvents:)` 決定延續或重置。
+- 新的鍵盤 controller 接手「已驗證」的連線時，sender 與佇列一起保留。先前只保留 sender、清空佇列，傳到一半的訊息會缺少餘下的 frame，Mac 只能等重組逾時。
+- 連線不可送事件時，兩者一起重置；未答事件的數量寫入 lifecycle log（只有數量），未確認的草稿文字交給新 controller（沿用 Task 3B 的提示）。
+
+### 自動驗證
+
+在 Anson 的 Mac 上執行（Xcode 27.3、Swift 6.4.4）。
+
+| 項目 | commit | 結果 |
+|---|---|---|
+| RED | `f5907d6` | 編譯失敗（`OutboundSession` 不存在），如計劃預期；不是斷言失敗 |
+| GREEN | `994d447` | OutboundSessionTests 3/0；`--only core` 1282/0；`--only ios` BUILD SUCCEEDED；鍵盤 extension 的 Release 版（模擬器與實機）建置成功；沒有編譯警告 |
+| 審查補充測試（最終） | `10590c6` | OutboundSessionTests 3/0，沒有警告。只改了這個測試檔，其他結果沿用 `994d447` |
+
+沒有改 Mac 程式，所以沒有重跑 Mac 測試；合併 Task 2、3 後的 `main`（`a2a6ebb`，與測試過的 `cea9aa0` 內容相同）是 414/0。
+
+獨立審查：APPROVE WITH NITS。採納：測試加驗 `seq` 與 frame 次序、改寫實機步驟、把 Windows 長文字阻塞存活探測的問題列入 Task 5。`appear` 內的接線沒有自動測試。
+
+已知限制（審查發現，未修改）：
+- 新 controller 出現時會送存活探測，2 秒內沒有回覆就重設連線。主機要先處理完較早的文字才回覆，所以長文字未打完時切換 controller，正常的連線也可能被重設；未確認的草稿文字會放回草稿並提示。這在修正前已存在，本 Task 只在佇列未清空的短時間內略為增加機會。Windows 部分由 Task 5 處理；Mac 可另外改為「收到任何已驗證訊息就延後期限」，不在本計劃。
+- 觸控板頁開啟時切換 controller，舊 controller 可能重新開啟指標通道；修正前已存在，文字不受影響。
+
+### 實機驗證
+
+| 項目 | 平台 | 狀態 |
+|---|---|---|
+| 數百行短行的草稿送出同時切換 App，手機 log 有 `hadPrevious=true` 且之前沒有 disappear：Mac 收到完整文字，或文字回到草稿並有提示，沒有重組逾時 | iPhone＋Mac | TBD |
