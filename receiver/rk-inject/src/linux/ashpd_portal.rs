@@ -77,8 +77,17 @@ fn connect_error(error: ashpd::Error) -> ConnectError {
 struct ClipboardState {
     /// Served to whoever pastes while this session owns the clipboard.
     payload: Mutex<String>,
-    /// The latest owner announcement: offered formats and whether this session is the owner.
-    owner: Mutex<Option<(Vec<String>, bool)>>,
+    /// The latest owner announcement.
+    owner: Mutex<Option<Owner>>,
+}
+
+/// Offered formats and whether this session is the owner; `None` when the portal did not say.
+type Owner = (Vec<String>, Option<bool>);
+
+/// Only an announcement that says someone else owns the clipboard counts. A portal that leaves the key out must not stop
+/// the give-back, which would leave the typed run on the clipboard.
+fn taken_over(owner: Option<&Owner>) -> bool {
+    matches!(owner, Some((_, Some(false))))
 }
 
 /// The clipboard proxy lives as long as the process: the signal streams borrow it for `'static`.
@@ -264,8 +273,7 @@ async fn spawn_clipboard_tasks(clipboard: &'static Clipboard, state: Arc<Clipboa
     let watch = tokio::spawn(async move {
         let mut changes = Box::pin(changes);
         while let Some((_session, info)) = changes.next().await {
-            let is_owner = info.session_is_owner().unwrap_or(false);
-            *lock(&state.owner) = Some((info.mime_types().to_vec(), is_owner));
+            *lock(&state.owner) = Some((info.mime_types().to_vec(), info.session_is_owner()));
         }
     });
     Ok(vec![serve, watch])
@@ -282,7 +290,7 @@ impl AshpdSession {
         })
     }
 
-    fn announced_owner(&self) -> Option<(Vec<String>, bool)> {
+    fn announced_owner(&self) -> Option<Owner> {
         let mut waited = Duration::ZERO;
         loop {
             if let Some(owner) = lock(&self.state.owner).clone() {
@@ -328,7 +336,8 @@ impl PortalSession for AshpdSession {
         let Some((mimes, session_is_owner)) = self.announced_owner() else {
             return Ok(None);
         };
-        if session_is_owner {
+        // A missing answer counts as not being the owner, so the clipboard is really read.
+        if session_is_owner == Some(true) {
             let payload = lock(&self.state.payload).clone();
             return Ok((!payload.is_empty()).then_some(payload));
         }
@@ -368,7 +377,7 @@ impl PortalSession for AshpdSession {
             *lock(&self.state.payload) = previous;
             return Err(error);
         }
-        *lock(&self.state.owner) = Some((TEXT_MIMES.iter().map(|m| (*m).to_string()).collect(), true));
+        *lock(&self.state.owner) = Some((TEXT_MIMES.iter().map(|m| (*m).to_string()).collect(), Some(true)));
         Ok(())
     }
 
@@ -381,8 +390,12 @@ impl PortalSession for AshpdSession {
         };
         lock(&self.state.payload).clear();
         self.call(clipboard.set_selection(&self.session, SetSelectionOptions::default().set_mime_types(&TEXT_MIMES)))?;
-        *lock(&self.state.owner) = Some((TEXT_MIMES.iter().map(|m| (*m).to_string()).collect(), true));
+        *lock(&self.state.owner) = Some((TEXT_MIMES.iter().map(|m| (*m).to_string()).collect(), Some(true)));
         Ok(())
+    }
+
+    fn clipboard_taken_over(&self) -> bool {
+        taken_over(lock(&self.state.owner).as_ref())
     }
 
     fn sleep(&mut self, duration: Duration) {
@@ -424,6 +437,15 @@ mod tests {
             buffer[..piece.len()].copy_from_slice(&piece);
             Ok(piece.len())
         }
+    }
+
+    #[test]
+    fn only_an_announced_other_owner_counts_as_taken_over() {
+        let owner = |is_owner| (vec!["text/plain".to_string()], is_owner);
+        assert!(!taken_over(Some(&owner(Some(true)))));
+        assert!(taken_over(Some(&owner(Some(false)))));
+        assert!(!taken_over(Some(&owner(None))), "the portal left the key out");
+        assert!(!taken_over(None), "nothing announced");
     }
 
     #[test]
