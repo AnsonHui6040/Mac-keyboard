@@ -6,8 +6,9 @@
 //! 10 ms in about 3 of 35 runs, none at 20 ms in 25 runs), which is why the default is 20 ms. The two units of a surrogate
 //! pair go out in a single `SendInput` call.
 //!
-//! The calls block the calling thread for the length of the text times the gap. The application calls the injector from its
-//! own loop, not from the Bluetooth notification callback, so the callback is never held up by the gap.
+//! With a gap, `text` blocks the calling thread for the length of the text times the gap. The receiver therefore makes its
+//! injector with no gap and paces the characters itself, one call each, on its application's timer; only the injection
+//! self-test, which has no loop to keep free, leaves the pause to this file.
 //!
 //! What events to send, and what to do when Windows takes only part of a batch, is decided in [`crate::win_units`] where
 //! the tests run on every host. This file only turns those events into `INPUT` structures and calls Windows.

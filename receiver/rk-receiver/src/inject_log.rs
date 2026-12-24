@@ -13,7 +13,7 @@ pub struct LoggingInjector {
     clock: Arc<dyn Clock>,
 }
 
-fn result_word(result: &Result<(), InjectError>) -> &'static str {
+pub(crate) fn result_word(result: &Result<(), InjectError>) -> &'static str {
     match result {
         Ok(()) => "ok",
         Err(InjectError::NotReady) => "err:not_ready",
@@ -25,6 +25,39 @@ fn result_word(result: &Result<(), InjectError>) -> &'static str {
 impl LoggingInjector {
     pub fn new(inner: Box<dyn Injector>, log: Logger, clock: Arc<dyn Clock>) -> Self {
         Self { inner, log, clock }
+    }
+
+    /// One character of a text that the application paces. Only for debugging: a line per character would bury the log, and
+    /// its length would say something about the character. `text_done` writes the line of the whole text.
+    pub fn text_piece(&mut self, piece: &str) -> Result<(), InjectError> {
+        let started = self.clock.mono_ms();
+        let result = self.inner.text(piece);
+        self.log.debug(
+            "inject_piece",
+            None,
+            &[
+                ("op", Value::S("text")),
+                ("path", Value::S(self.inner.path())),
+                ("ms", Value::U(self.clock.mono_ms().saturating_sub(started))),
+                ("result", Value::S(result_word(&result))),
+            ],
+        );
+        result
+    }
+
+    /// The one line of a paced text that is over (typed, failed or dropped): the scalars typed and the time since the first.
+    pub fn text_done(&mut self, units: usize, started_ms: u64, result: &'static str) {
+        self.log.info(
+            "inject",
+            None,
+            &[
+                ("op", Value::S("text")),
+                ("path", Value::S(self.inner.path())),
+                ("units", Value::U(units as u64)),
+                ("ms", Value::U(self.clock.mono_ms().saturating_sub(started_ms))),
+                ("result", Value::S(result)),
+            ],
+        );
     }
 
     fn timed(

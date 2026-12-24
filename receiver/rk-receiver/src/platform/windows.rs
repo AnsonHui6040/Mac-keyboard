@@ -223,12 +223,13 @@ pub fn adapter_info() -> Option<AdapterInfo> {
 
 // ---------------------------------------------------------------- injection
 
-/// The `SendInput` injector, with the character gap from the configuration (0 means none).
-pub fn make_injector(config: &Config) -> Box<dyn Injector> {
-    Box::new(WindowsInjector::new(config.char_interval_ms(HostPlatform::Windows)))
+/// The `SendInput` injector, which pauses `char_interval_ms` between the characters of one text (0 means not at all).
+pub fn make_injector(char_interval_ms: u32) -> Box<dyn Injector> {
+    Box::new(WindowsInjector::new(char_interval_ms))
 }
 
-/// `--inject-selftest`: after `delay_secs`, type the file through the injector the receiver itself uses, press Enter and print
+/// `--inject-selftest`: after `delay_secs`, type the file through the receiver's injector with the configured gap between
+/// characters (there is no application loop here to pace them), press Enter and print
 /// one line of counts. The text is neither printed nor logged. Returns the exit code.
 pub fn inject_selftest(file: &Path, delay_secs: u64) -> i32 {
     let Ok(text) = std::fs::read_to_string(file) else {
@@ -236,7 +237,7 @@ pub fn inject_selftest(file: &Path, delay_secs: u64) -> i32 {
         return 1;
     };
     let config = Config::read_only(&paths().config_file, HostPlatform::Windows);
-    let mut injector = make_injector(&config);
+    let mut injector = make_injector(config.char_interval_ms(HostPlatform::Windows));
     std::thread::sleep(std::time::Duration::from_secs(delay_secs));
     let clock = SystemClock::new();
     let line = crate::selftest::run(injector.as_mut(), &text, || clock.mono_ms());
@@ -509,7 +510,8 @@ pub fn run(cli: &Cli) -> i32 {
     if config_store.save(&config).is_err() && startup_notice.is_none() {
         logger.info("config_save_failed", None, &[]);
     }
-    let injector = make_injector(&config);
+    // No gap inside the injector: `App` paces the characters on its timer, so that the loop stays free meanwhile.
+    let injector = make_injector(0);
     let app = App::new(AppDeps {
         config,
         platform: HostPlatform::Windows,

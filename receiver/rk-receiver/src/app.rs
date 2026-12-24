@@ -5,7 +5,7 @@
 
 use crate::clock::Clock;
 use crate::config::Config;
-use crate::inject_log::LoggingInjector;
+use crate::inject_log::{result_word, LoggingInjector};
 use crate::log::Logger;
 use crate::pointer_timing::PointerTiming;
 use crate::random::{RandomSource, SharedRandom};
@@ -24,6 +24,7 @@ use rk_core::pointer::{PointerAction, PointerEffects, PointerReceiver, PointerRe
 use rk_core::select_uuid::{select_uuid, PAIRING_ADVERT_UUID};
 use rk_inject::{Button, InjectError, Injector};
 use std::cell::Cell;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,9 @@ const WATCHDOG_TICK_MS: u64 = 25;
 const STATUS_POLL_MS: u64 = 500;
 /// While the key store cannot be read: how often it is looked at again (the store itself retries at its own pace).
 const KEYSTORE_POLL_MS: u64 = 1_000;
+/// How many typed events may wait for their turn while the characters are being paced. A phone sends a whole draft at once,
+/// as texts and returns: 1,000 characters of short lines are about 1,000 events, and none of a legal draft may be refused.
+const MAX_PENDING_INPUTS: usize = 4_096;
 const POINTER_PACKET_MAGIC: u8 = 0x03;
 const FRAME_MAGIC: u8 = 0x02;
 
@@ -107,6 +111,17 @@ struct Conn {
     probing: Option<Probing>,
 }
 
+/// A typed event waiting for, or in the middle of, its turn. It has no `Debug`: it holds the user's text.
+struct PendingInput {
+    conn_id: u64,
+    event: KeyboardEvent,
+    /// Bytes of a text already typed; above zero, part of it is on the screen.
+    offset: usize,
+    /// Unicode scalars typed so far, and when the first of them went: for the one log line of the whole text.
+    units: usize,
+    started_ms: u64,
+}
+
 pub struct App {
     cfg: Config,
     platform: HostPlatform,
@@ -143,6 +158,12 @@ pub struct App {
     wifi_drop_log: DropLog,
     udp_pointer_drop_log: DropLog,
     wifi_io_log: DropLog,
+    /// Typed events in the order they came, while there is a gap to keep between characters (Windows). The waiting happens
+    /// on the application's timer, so that stop, the pointer and the probes are answered while a long text goes out.
+    pending_inputs: VecDeque<PendingInput>,
+    /// The earliest monotonic time the next piece may go out. One clock for all events: the gap also holds between the last
+    /// character of one and the first of the next.
+    next_piece_ms: u64,
 }
 
 fn kind_word(kind: &EventKind) -> &'static str {
@@ -202,6 +223,8 @@ impl App {
             wifi_drop_log: DropLog::default(),
             udp_pointer_drop_log: DropLog::default(),
             wifi_io_log: DropLog::default(),
+            pending_inputs: VecDeque::new(),
+            next_piece_ms: 0,
         }
     }
 
@@ -580,21 +603,116 @@ impl App {
     // ------------------------------------------------------------ events
 
     fn handle_event(&mut self, conn: &mut Conn, event: &KeyboardEvent, fx: &mut Vec<Effect>) {
-        let (result, fresh) = match self.dedup.check(event) {
-            DedupDecision::Duplicate(original) => (original, false),
-            DedupDecision::OutOfOrder => (AckResult::OutOfOrder, false),
-            DedupDecision::Fresh | DedupDecision::Exempt => (self.perform(conn, event, fx), true),
-        };
-        if fresh {
-            self.dedup.record(event, result);
+        let typed = matches!(event.kind, EventKind::Text(_) | EventKind::Backspace | EventKind::ReturnKey);
+        if typed && self.pending_inputs.iter().any(|p| p.event.event_id == event.event_id) {
+            // The phone sent it again while it is still being typed: the answer comes when that is done.
+            self.log.debug("event_pending", Some(conn.id), &[("kind", Value::S(kind_word(&event.kind)))]);
+            return;
         }
+        match self.dedup.check(event) {
+            DedupDecision::Duplicate(original) => return self.report_event(conn.id, Some(conn), event, original, true, fx),
+            DedupDecision::OutOfOrder => return self.report_event(conn.id, Some(conn), event, AckResult::OutOfOrder, true, fx),
+            DedupDecision::Fresh | DedupDecision::Exempt => {}
+        }
+        // What is still waiting is not in the dedup record yet, which alone would let an older number through.
+        let overtaken = typed && self.pending_inputs.iter().any(|p| p.event.session_id == event.session_id && p.event.seq >= event.seq);
+        if overtaken {
+            return self.report_event(conn.id, Some(conn), event, AckResult::OutOfOrder, true, fx);
+        }
+        if typed && event.is_well_formed() && (self.char_gap_ms() > 0 || !self.pending_inputs.is_empty()) {
+            if self.pending_inputs.len() >= MAX_PENDING_INPUTS {
+                // Not recorded: the same event may be taken later.
+                return self.report_event(conn.id, Some(conn), event, AckResult::InjectFailed, false, fx);
+            }
+            self.pending_inputs.push_back(PendingInput { conn_id: conn.id, event: event.clone(), offset: 0, units: 0, started_ms: 0 });
+            self.pump_inputs(Some(conn), fx);
+            return;
+        }
+        let result = self.perform(conn, event, fx);
+        self.finish_event(conn.id, Some(conn), event, result, fx);
+    }
+
+    /// An event has been carried out: remember its result and tell the phone.
+    fn finish_event(&mut self, conn_id: u64, conn: Option<&Conn>, event: &KeyboardEvent, result: AckResult, fx: &mut Vec<Effect>) {
+        self.dedup.record(event, result);
+        self.report_event(conn_id, conn, event, result, false, fx);
+    }
+
+    /// Writes the `event_in` line and sends the ack, but only over the connection the event came from (`conn_id`): a phone
+    /// that has connected anew knows nothing of it.
+    fn report_event(&mut self, conn_id: u64, conn: Option<&Conn>, event: &KeyboardEvent, result: AckResult, dup: bool, fx: &mut Vec<Effect>) {
         let len = if let EventKind::Text(text) = &event.kind { text.len() as u64 } else { 0 };
         self.log.info(
             "event_in",
-            Some(conn.id),
-            &[("kind", Value::S(kind_word(&event.kind))), ("len", Value::U(len)), ("dup", Value::B(!fresh)), ("ack", Value::S(ack_word(result)))],
+            Some(conn_id),
+            &[("kind", Value::S(kind_word(&event.kind))), ("len", Value::U(len)), ("dup", Value::B(dup)), ("ack", Value::S(ack_word(result)))],
         );
-        self.send_ack(conn, Ack { event_id: event.event_id, result }, fx);
+        if let Some(conn) = conn.filter(|c| c.id == conn_id && c.handshake.is_authenticated()) {
+            self.send_ack(conn, Ack { event_id: event.event_id, result }, fx);
+        }
+    }
+
+    /// The pause between two typed characters that the application keeps. Only Windows: the Linux injector has its own
+    /// timing (and may paste), so it must keep getting whole texts whatever the configuration says.
+    fn char_gap_ms(&self) -> u64 {
+        match self.platform {
+            HostPlatform::Windows => u64::from(self.cfg.char_interval_ms(self.platform)),
+            _ => 0,
+        }
+    }
+
+    /// Types at most one piece that is due: one character of a text, a Backspace or an Enter. `conn` is the current
+    /// connection; it is passed in because a handler holds it outside `self` while it works.
+    fn pump_inputs(&mut self, conn: Option<&Conn>, fx: &mut Vec<Effect>) {
+        if self.now() < self.next_piece_ms {
+            return;
+        }
+        let Some(mut input) = self.pending_inputs.pop_front() else { return };
+        let (result, done) = match &input.event.kind {
+            EventKind::Text(text) => {
+                if input.offset == 0 {
+                    input.started_ms = self.now();
+                }
+                let rest = &text[input.offset..];
+                // "\r\n" stays together: the injector makes one Enter of it, and two of its halves.
+                let len = if rest.starts_with("\r\n") { 2 } else { rest.chars().next().map_or(0, char::len_utf8) };
+                let piece = &rest[..len];
+                let result = self.injector.text_piece(piece);
+                if result.is_ok() {
+                    input.offset += len;
+                    input.units += piece.chars().count();
+                }
+                (result, input.offset == text.len())
+            }
+            EventKind::Backspace => (self.injector.backspace(), true),
+            EventKind::ReturnKey => (self.injector.enter(), true),
+            // Nothing else is ever queued.
+            _ => (Ok(()), true),
+        };
+        self.next_piece_ms = self.now() + self.char_gap_ms();
+        if result.is_ok() && !done {
+            self.pending_inputs.push_front(input);
+            return;
+        }
+        // Done, or failed: then the rest of this text is dropped and the events behind it go on.
+        if matches!(input.event.kind, EventKind::Text(_)) {
+            self.injector.text_done(input.units, input.started_ms, result_word(&result));
+        }
+        self.finish_event(input.conn_id, conn, &input.event, inject_result(result), fx);
+    }
+
+    /// Forgets everything that has not been typed yet: nothing of it is typed after this returns. The text that was under way
+    /// is remembered as failed, so that a resend cannot type its beginning twice. No acks.
+    fn drop_pending_inputs(&mut self, why: &'static str) {
+        let count = self.pending_inputs.len();
+        if let Some(first) = self.pending_inputs.front().filter(|p| p.offset > 0) {
+            self.dedup.record(&first.event, AckResult::InjectFailed);
+            self.injector.text_done(first.units, first.started_ms, "dropped");
+        }
+        self.pending_inputs.clear();
+        if count > 0 {
+            self.log.info("inputs_dropped", None, &[("count", Value::U(count as u64)), ("why", Value::S(why))]);
+        }
     }
 
     fn perform(&mut self, conn: &mut Conn, event: &KeyboardEvent, fx: &mut Vec<Effect>) -> AckResult {
@@ -809,8 +927,10 @@ impl App {
         false
     }
 
-    /// Ends a connection the application let go of without any failure.
-    fn release(&mut self, conn: Conn, fx: &mut Vec<Effect>) {
+    /// Ends a connection the application let go of without any failure. Text still waiting is not typed any more (a link
+    /// that is merely lost does not come here: what has arrived is typed to the end).
+    fn release(&mut self, conn: Conn, why: &'static str, fx: &mut Vec<Effect>) {
+        self.drop_pending_inputs(why);
         fx.push(Effect::Link(LinkCommand::Disconnect));
         self.end_connection(&conn, DisconnectReason::Local, fx);
     }
@@ -921,10 +1041,12 @@ impl App {
         // First, so that a backend which ends its link on `Disconnect` and then looks at the switch finds it off.
         fx.push(Effect::Link(LinkCommand::SetScanning(false)));
         self.close_pairing_window(fx);
+        // With or without a connection: a lost link may have left text behind.
+        self.drop_pending_inputs("stopped");
         match self.conn.take() {
             Some(conn) => {
                 self.say_bye(&conn, fx);
-                self.release(conn, fx);
+                self.release(conn, "stopped", fx);
             }
             None => self.log.info("scan_stop", None, &[]),
         }
@@ -956,7 +1078,7 @@ impl App {
         if is_that_phone || still_handshaking {
             // A handshake in progress holds a copy of the key that was just deleted.
             self.say_bye(&conn, fx);
-            self.release(conn, fx);
+            self.release(conn, "phone_deleted", fx);
         } else {
             self.conn = Some(conn);
         }
@@ -966,7 +1088,7 @@ impl App {
         self.close_pairing_window(fx);
         if let Some(conn) = self.conn.take() {
             self.say_bye(&conn, fx);
-            self.release(conn, fx);
+            self.release(conn, "quit", fx);
         }
     }
 
@@ -985,6 +1107,9 @@ impl App {
         self.tick_connection(now, &mut fx);
         self.tick_pointer(&mut fx);
         self.tick_wifi(&mut fx);
+        let conn = self.conn.take();
+        self.pump_inputs(conn.as_ref(), &mut fx);
+        self.conn = conn;
         let conn_id = self.conn.as_ref().map(|c| c.id);
         self.flush_pointer_timing(self.now_micros(), conn_id);
         self.flush_state(&mut fx);
@@ -1082,9 +1207,16 @@ impl App {
         wakes.extend(self.conn.as_ref().and_then(|c| c.probing.as_ref()).map(Probing::next_wake_ms));
         // The end of a pointer stroke writes its timing report, so someone has to be awake for it.
         wakes.extend(self.pointer_timing.deadline_us().map(|us| us.div_ceil(1000)));
+        wakes.extend(self.next_piece_wake_ms());
         let wake = wakes.into_iter().min();
         self.wake_asked.set(wake);
         wake
+    }
+
+    /// The monotonic time (ms) of the next character, while typed events are waiting. The runner times this one more
+    /// precisely than the other wake-ups.
+    pub fn next_piece_wake_ms(&self) -> Option<u64> {
+        (!self.pending_inputs.is_empty()).then_some(self.next_piece_ms)
     }
 
     // ------------------------------------------------------------ tray state
