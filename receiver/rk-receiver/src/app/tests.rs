@@ -43,7 +43,7 @@ struct Rig {
     configs: MemoryConfigStore,
     ui: Vec<UiEvent>,
     message_id: u16,
-    nonce: u8,
+    nonce: u32,
     stash: Vec<ControlMessage>,
     /// What the application asked the runner to send on the network, in order.
     wifi: Vec<(Vec<SocketAddrV4>, Vec<u8>)>,
@@ -75,6 +75,16 @@ impl Rig {
     }
 
     fn build_with(level: Level, pair_at_start: bool, custom_store: Option<Box<dyn PhoneStore>>) -> Self {
+        // No gap between characters unless a test asks for one: most tests want a text typed and answered at once.
+        Self::build_full(level, pair_at_start, custom_store, HostPlatform::Windows, 0)
+    }
+
+    /// A Windows receiver that leaves `ms` between two typed characters.
+    fn with_char_gap(ms: u32) -> Self {
+        Self::build_full(Level::Info, false, None, HostPlatform::Windows, ms)
+    }
+
+    fn build_full(level: Level, pair_at_start: bool, custom_store: Option<Box<dyn PhoneStore>>, platform: HostPlatform, gap: u32) -> Self {
         let clock = Arc::new(FakeClock::new(T0));
         let logs = MemorySink::new();
         let logger = Logger::new(Box::new(logs.clone()), clock.clone(), level);
@@ -82,8 +92,8 @@ impl Rig {
         let store = MemoryPhoneStore::new();
         let configs = MemoryConfigStore::new();
         let app = App::new(AppDeps {
-            config: Config::new(HOST_ID, HostPlatform::Windows),
-            platform: HostPlatform::Windows,
+            config: Config { char_gap_ms: Some(gap), ..Config::new(HOST_ID, platform) },
+            platform,
             store: custom_store.unwrap_or_else(|| Box::new(store.clone())),
             config_store: Box::new(configs.clone()),
             injector: Box::new(injector.clone()),
@@ -192,7 +202,9 @@ impl Rig {
 
     fn next_nonce(&mut self) -> [u8; 12] {
         self.nonce += 1;
-        [self.nonce; 12]
+        let mut nonce = [0; 12];
+        nonce[..4].copy_from_slice(&self.nonce.to_le_bytes());
+        nonce
     }
 
     fn pair_phone(&self, n: u8) -> PairedPhone {
@@ -2113,4 +2125,276 @@ fn right_click_and_click_during_drag_are_unchanged() {
     assert!(rig.injector.calls().contains(&Call::Button(Button::Left, true)), "the left button is held");
     rig.notify(click_packet_with(&mut channels, 0, 2, 1, 4));
     assert_eq!(clicks(&rig), 1, "only the right click: no left click while the button is held");
+}
+
+// ---------------------------------------------------------------- typing with a gap between characters
+
+/// A Windows receiver with a 20 ms gap and a phone that is authenticated, its first status already read.
+fn paced_rig() -> (Rig, PhoneHandshake) {
+    let mut rig = Rig::with_char_gap(20);
+    let stored = rig.pair_phone(1);
+    let mut phone = rig.authenticate(&stored.pair_key);
+    rig.acks(&mut phone);
+    (rig, phone)
+}
+
+/// The same with the trackpad switch on; also the grant the phone needs to open the pointer channel.
+fn paced_pointer_rig() -> (Rig, PhoneHandshake, u32) {
+    let mut rig = Rig::with_char_gap(20);
+    let stored = rig.pair_phone(1);
+    rig.command(UiCommand::SetTrackpad(true));
+    let mut phone = rig.authenticate(&stored.pair_key);
+    let grant = rig.last_status(&mut phone).pointer_grant.expect("the switch is on, so the status carries a grant");
+    (rig, phone, grant)
+}
+
+/// What was typed: text, Backspace and Enter, nothing else the injector was asked.
+fn typed(rig: &Rig) -> Vec<Call> {
+    rig.injector.calls().into_iter().filter(|c| matches!(c, Call::Text(_) | Call::Backspace | Call::Enter)).collect()
+}
+
+fn text_call(s: &str) -> Call {
+    Call::Text(s.into())
+}
+
+fn text_kind(s: &str) -> EventKind {
+    EventKind::Text(s.into())
+}
+
+fn posted(event: &KeyboardEvent) -> Ack {
+    Ack { event_id: event.event_id, result: AckResult::Posted }
+}
+
+#[test]
+fn paced_text_is_typed_one_scalar_per_gap_and_acked_at_the_end() {
+    let (mut rig, mut phone) = paced_rig();
+    let sent = rig.send_event(&phone, 1, text_kind("ab🙂"));
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    assert_eq!(rig.acks(&mut phone), vec![]);
+    assert_eq!(rig.app.next_wake_ms(), Some(20), "the timer is asked for the next character");
+    rig.advance(19);
+    assert_eq!(typed(&rig), vec![text_call("a")], "not before the gap is over");
+    rig.advance(1);
+    assert_eq!(rig.acks(&mut phone), vec![]);
+    rig.advance(20);
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b"), text_call("🙂")]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&sent)]);
+}
+
+#[test]
+fn stop_during_a_paced_text_types_nothing_more() {
+    let (mut rig, mut phone) = paced_rig();
+    let sent = rig.send_event(&phone, 1, text_kind("abc"));
+    rig.command(UiCommand::SetReceiving(false));
+    rig.advance(200);
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    assert_eq!(rig.acks(&mut phone), vec![]);
+    assert_eq!(rig.app.next_wake_ms(), None, "no wake-up for typing is left");
+    assert!(rig.log_text().contains("ev=inputs_dropped count=1 why=stopped"), "{}", rig.log_text());
+
+    // Part of the text is on the screen, so a resend must not type it again.
+    rig.command(UiCommand::SetReceiving(true));
+    let stored = rig.store.phones().remove(0);
+    let mut phone = rig.authenticate(&stored.pair_key);
+    rig.acks(&mut phone);
+    rig.send_existing_event(&phone, &sent);
+    rig.advance(200);
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    assert_eq!(rig.acks(&mut phone), vec![Ack { event_id: sent.event_id, result: AckResult::InjectFailed }]);
+}
+
+#[test]
+fn pointer_open_is_answered_while_text_is_still_typing() {
+    let (mut rig, mut phone, grant) = paced_pointer_rig();
+    let text = rig.send_event(&phone, 1, text_kind("abcdef"));
+    let open = rig.send_event(&phone, 2, EventKind::PointerOpen { grant, wifi: None });
+    assert_eq!(rig.acks(&mut phone), vec![posted(&open)]);
+    for _ in 0..4 {
+        rig.advance(20);
+    }
+    assert_eq!(rig.acks(&mut phone), vec![]);
+    rig.advance(20);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&text)]);
+}
+
+#[test]
+fn a_probe_is_answered_while_text_is_still_typing() {
+    let (mut rig, mut phone) = paced_rig();
+    rig.send_event(&phone, 1, text_kind("abc"));
+    let probe = rig.send_event(&phone, 2, EventKind::Probe);
+    assert_eq!(rig.acks(&mut phone), vec![Ack { event_id: probe.event_id, result: AckResult::Pong }]);
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+}
+
+#[test]
+fn a_resend_of_a_text_still_typing_is_not_typed_twice() {
+    let (mut rig, mut phone) = paced_rig();
+    let sent = rig.send_event(&phone, 1, text_kind("abc"));
+    rig.send_existing_event(&phone, &sent);
+    assert_eq!(rig.acks(&mut phone), vec![], "the answer comes when the first one is done");
+    for _ in 0..6 {
+        rig.advance(20);
+    }
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b"), text_call("c")]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&sent)]);
+}
+
+#[test]
+fn keys_after_a_paced_text_keep_their_order() {
+    let (mut rig, mut phone) = paced_rig();
+    let text = rig.send_event(&phone, 1, text_kind("ab"));
+    let backspace = rig.send_event(&phone, 2, EventKind::Backspace);
+    let enter = rig.send_event(&phone, 3, EventKind::ReturnKey);
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    rig.advance(20);
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b")]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&text)]);
+    rig.advance(20);
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b"), Call::Backspace]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&backspace)]);
+    rig.advance(20);
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b"), Call::Backspace, Call::Enter]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&enter)]);
+}
+
+#[test]
+fn an_older_number_is_out_of_order_while_a_newer_text_is_still_typing() {
+    let (mut rig, mut phone) = paced_rig();
+    let newer = rig.send_event(&phone, 5, text_kind("ab"));
+    let older = rig.send_event(&phone, 4, text_kind("x"));
+    assert_eq!(rig.acks(&mut phone), vec![Ack { event_id: older.event_id, result: AckResult::OutOfOrder }]);
+    for _ in 0..3 {
+        rig.advance(20);
+    }
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b")]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&newer)]);
+}
+
+#[test]
+fn a_line_break_of_two_characters_is_typed_as_one_piece() {
+    // The injector makes one Enter of "\r\n" in one string, and two of them when the halves come apart.
+    let (mut rig, mut phone) = paced_rig();
+    let sent = rig.send_event(&phone, 1, text_kind("a\r\nb"));
+    rig.advance(20);
+    rig.advance(20);
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("\r\n"), text_call("b")]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&sent)]);
+}
+
+#[test]
+fn text_still_typing_when_the_link_drops_is_finished_without_an_ack() {
+    let (mut rig, phone) = paced_rig();
+    rig.send_event(&phone, 1, text_kind("abc"));
+    rig.link_drops(DisconnectReason::Remote);
+    rig.advance(20);
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b")]);
+    // The phone is back before the text is done; the new connection is told nothing about it.
+    let stored = rig.store.phones().remove(0);
+    let mut phone = rig.authenticate(&stored.pair_key);
+    rig.acks(&mut phone);
+    rig.advance(20);
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b"), text_call("c")]);
+    assert_eq!(rig.acks(&mut phone), vec![]);
+}
+
+#[test]
+fn stop_without_a_connection_drops_text_left_by_a_lost_link() {
+    let (mut rig, phone) = paced_rig();
+    rig.send_event(&phone, 1, text_kind("abc"));
+    rig.link_drops(DisconnectReason::Remote);
+    rig.command(UiCommand::SetReceiving(false));
+    rig.advance(200);
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    assert!(rig.log_text().contains("ev=inputs_dropped count=1 why=stopped"), "{}", rig.log_text());
+}
+
+#[test]
+fn a_failure_midway_ends_that_text_and_the_next_event_still_runs() {
+    let (mut rig, mut phone) = paced_rig();
+    let text = rig.send_event(&phone, 1, text_kind("abc"));
+    let enter = rig.send_event(&phone, 2, EventKind::ReturnKey);
+    rig.injector.set_failing(true);
+    rig.advance(20);
+    assert_eq!(rig.acks(&mut phone), vec![Ack { event_id: text.event_id, result: AckResult::InjectFailed }]);
+    rig.injector.set_failing(false);
+    rig.advance(20);
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b"), Call::Enter]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&enter)]);
+}
+
+#[test]
+fn a_draft_of_a_thousand_one_character_lines_is_taken_whole() {
+    // The phone sends a draft as one text and one Enter per line, all at once: none of them may be turned away.
+    let (mut rig, mut phone) = paced_rig();
+    let mut sent = Vec::new();
+    for line in 0..500 {
+        sent.push(posted(&rig.send_event(&phone, line * 2 + 1, text_kind("x"))));
+        sent.push(posted(&rig.send_event(&phone, line * 2 + 2, EventKind::ReturnKey)));
+    }
+    assert_eq!(rig.acks(&mut phone), vec![sent[0]], "only the first one has had its turn");
+    for _ in 0..999 {
+        rig.advance(20);
+    }
+    assert_eq!(typed(&rig).len(), 1_000);
+    assert_eq!(rig.acks(&mut phone), sent[1..].to_vec());
+}
+
+#[test]
+fn a_full_queue_refuses_the_next_event() {
+    let (mut rig, mut phone) = paced_rig();
+    // Two characters, so that the first one stays in the queue; with 4,095 more behind it the queue holds 4,096.
+    rig.send_event(&phone, 1, text_kind("ab"));
+    for seq in 2..=4_096 {
+        rig.send_event(&phone, seq, EventKind::Backspace);
+    }
+    assert_eq!(rig.acks(&mut phone), vec![]);
+    let refused = rig.send_event(&phone, 4_097, EventKind::Backspace);
+    assert_eq!(rig.acks(&mut phone), vec![Ack { event_id: refused.event_id, result: AckResult::InjectFailed }]);
+    // Once there is room, the same event is taken: the refusal was not remembered.
+    rig.advance(20);
+    rig.send_existing_event(&phone, &refused);
+    assert_eq!(rig.acks(&mut phone).iter().filter(|a| a.event_id == refused.event_id).count(), 0, "queued, not refused");
+}
+
+#[test]
+fn the_gap_also_holds_between_two_events() {
+    let (mut rig, mut phone) = paced_rig();
+    let first = rig.send_event(&phone, 1, text_kind("a"));
+    assert_eq!(rig.acks(&mut phone), vec![posted(&first)]);
+    rig.advance(5);
+    let second = rig.send_event(&phone, 2, text_kind("b"));
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    rig.advance(14);
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    rig.advance(1);
+    assert_eq!(typed(&rig), vec![text_call("a"), text_call("b")]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&second)]);
+}
+
+#[test]
+fn on_linux_a_configured_gap_changes_nothing() {
+    // The Linux injector has its own timing, and may paste: it keeps getting whole texts.
+    let mut rig = Rig::build_full(Level::Info, false, None, HostPlatform::Linux, 20);
+    let stored = rig.pair_phone(1);
+    let mut phone = rig.authenticate(&stored.pair_key);
+    rig.acks(&mut phone);
+    let sent = rig.send_event(&phone, 1, text_kind("abc"));
+    assert_eq!(typed(&rig), vec![text_call("abc")]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&sent)]);
+}
+
+#[test]
+fn a_paced_text_writes_one_inject_line_and_no_text_in_the_log() {
+    let (mut rig, phone) = paced_rig();
+    rig.send_event(&phone, 1, text_kind("機密🙂"));
+    assert_eq!(lines_of(&rig, "inject"), Vec::<String>::new(), "nothing until the text is done");
+    rig.advance(20);
+    rig.advance(20);
+    let lines = lines_of(&rig, "inject");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("ev=inject op=text path=unicode units=3 ms=40 result=ok"), "{}", lines[0]);
+    let events = lines_of(&rig, "event_in");
+    assert!(events.len() == 1 && events[0].contains("kind=text len=10 dup=false ack=posted"), "{events:?}");
+    let log = rig.log_text();
+    assert!(!log.contains('機') && !log.contains('密') && !log.contains('🙂'), "{log}");
 }
