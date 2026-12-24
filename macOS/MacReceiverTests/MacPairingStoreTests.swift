@@ -383,8 +383,23 @@ final class MacPairingStoreTests: XCTestCase {
         try Data(repeating: 9, count: 32).write(to: keyFile(p.identity))
         setImmutable(keyFile(p.identity), true)
         defer { setImmutable(keyFile(p.identity), false) }
-        XCTAssertThrowsError(try store.save(p))
+        XCTAssertThrowsError(try store.save(p)) { error in
+            guard case PairingStoreError.file(let step) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(step.hasPrefix("remove leftover key"), step)
+        }
         XCTAssertFalse(FileManager.default.fileExists(atPath: infoFile(p.identity).path))
+        XCTAssertEqual(try dotFiles(in: phonesDirectory), [])
+    }
+
+    func testALeftoverKeyIsRemovedEvenWhenTheRecordCannotBeWritten() throws {
+        let p = phone(1)
+        try FileManager.default.createDirectory(at: phonesDirectory, withIntermediateDirectories: true)
+        try Data(repeating: 9, count: 32).write(to: keyFile(p.identity))
+        try Data("not json".utf8).write(to: infoFile(p.identity))
+        setImmutable(infoFile(p.identity), true)
+        defer { setImmutable(infoFile(p.identity), false) }
+        XCTAssertThrowsError(try store.save(p))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: keyFile(p.identity).path), "a removed phone cannot come back")
         XCTAssertEqual(try dotFiles(in: phonesDirectory), [])
     }
 
@@ -441,6 +456,27 @@ final class MacPairingStoreTests: XCTestCase {
         for file in staged { XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), file.lastPathComponent) }
         for file in unrelated { XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), file.lastPathComponent) }
         XCTAssertEqual(fresh.loadPhones().map(\.identity), [p.identity])
+    }
+
+    func testANewStoreDoesNotFollowASymlinkedPhonesDirectory() throws {
+        let elsewhere = root.appendingPathComponent("elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let staged = elsewhere.appendingPathComponent(".\(String(repeating: "a", count: 32)).key.\(UUID().uuidString).tmp")
+        try Data(repeating: 9, count: 32).write(to: staged)
+        try FileManager.default.createSymbolicLink(at: phonesDirectory, withDestinationURL: elsewhere)
+        _ = makeStore()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staged.path))
+    }
+
+    func testANewStoreLeavesASymlinkThatHasAStagedName() throws {
+        try FileManager.default.createDirectory(at: phonesDirectory, withIntermediateDirectories: true)
+        let target = root.appendingPathComponent("target")
+        try Data(repeating: 9, count: 32).write(to: target)
+        let link = phonesDirectory.appendingPathComponent(".\(String(repeating: "a", count: 32)).key.\(UUID().uuidString).tmp")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        _ = makeStore()
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), target.path)
     }
 
     func testANewStoreOnAMissingDirectoryCreatesNothing() {

@@ -746,12 +746,12 @@ git commit -m "feat(app): say plainly that Windows and Linux hosts have no passw
   - iPhone `PairingStore.savePairKey(_:hostId:) -> OSStatus`：先 `SecItemUpdate`（更新 `kSecValueData` 與 `kSecAttrAccessible`）；回 `errSecItemNotFound` 才 `SecItemAdd`。不再先刪。
   - Mac `@discardableResult func delete(phoneId: Data) -> Bool`：先 key 後 JSON，兩個都一定嘗試；之後兩個檔案都不存在（`unlink` 成功或 `errno == ENOENT`）才回 `true`。呼叫端在 `false` 時寫 log `pairing delete failed`（不含 key、id、名稱）。
   - Mac `writeAtomically` 拆成 `stage(_:for:directory:)`（建 0600 暫存檔 `.<目標檔名>.<UUID>.tmp`、寫入、`fsync`，任一步失敗即移除）與 `commit(_:to:)`（`rename`；失敗時移除暫存檔並以 `rename` 的 errno 拋錯）。不另設 `.pending` 名稱。
-  - Mac `save(_:)` 新增與替換用同一順序：stage key → 原子寫 JSON → commit key（唯一提交點）。任何失敗都移除暫存 key 並拋錯。新增配對（原本沒存）先刪掉同 id 的殘留 key 檔，刪不掉就在寫任何東西前拋錯；新增配對 commit 失敗時也刪掉剛寫的 JSON。替換失敗時舊 key 可用、手機仍載入得到（key commit 失敗時名稱可能已是新的）。
-  - Mac `init`：清掉 `phones/` 與儲存目錄裡符合 `.host.json.<UUID>.tmp`、`.<32 hex>.key.<UUID>.tmp`、`.<32 hex>.json.<UUID>.tmp` 的殘留一般檔案；不跟隨 symlink 目錄，不動其他檔案，目錄不存在時什麼都不建。
+  - Mac `save(_:)` 新增與替換用同一順序：stage key → 原子寫 JSON → commit key（唯一提交點）。任何失敗都移除暫存 key 並拋錯。新增配對（原本沒存）在 stage 之後、寫 JSON 之前刪掉同 id 的殘留 key 檔（新 key 安全落盤前不刪任何東西，因為檔案暫時讀不到時 `loadPhones` 也會當成沒存）；刪不掉就拋 `remove leftover key` 並保留原有檔案。過了這一步之後失敗（寫 JSON 或 commit），新增配對也刪掉 JSON。替換失敗時舊 key 可用、手機仍載入得到（key commit 失敗時名稱可能已是新的）。
+  - Mac `init`：清掉 `phones/` 與儲存目錄裡符合 `.host.json.<UUID>.tmp`、`.<32 hex>.key.<UUID>.tmp`、`.<32 hex>.json.<UUID>.tmp` 的殘留一般檔案；不跟隨 symlink 目錄，不動其他檔案，目錄不存在時什麼都不建。同時跑第二個 App 副本可能刪掉第一個正要 commit 的暫存檔，該次 `save` 拋錯、舊 key 保留。
 
 - [ ] **Step 1: 寫失敗測試（Mac）**
 
-以 `chflags(path, UInt32(UF_IMMUTABLE))` 讓單一步驟失敗（檔案仍可讀，`defer` 內清除旗標）。涵蓋：JSON 寫不進／key 換不掉時舊 key 保留且無暫存檔；清旗標後可再存；殘留 key 被換掉、刪不掉時不寫 JSON；`delete` 的 `true`／`false` 各情形；啟動清暫存檔且不動無關檔案、不建目錄。`ReceiverSecurityTests` 加 `FakePairingStore.failDelete`：刪除失敗時手機仍在清單，連線仍中斷。
+以 `chflags(path, UInt32(UF_IMMUTABLE))` 讓單一步驟失敗（檔案仍可讀，`defer` 內清除旗標）。涵蓋：JSON 寫不進／key 換不掉時舊 key 保留且無暫存檔；清旗標後可再存；殘留 key 被換掉、刪不掉時不寫 JSON；`delete` 的 `true`／`false` 各情形；啟動清暫存檔且不動無關檔案、不跟隨 symlink、不建目錄。`ReceiverSecurityTests` 加 `FakePairingStore.failDelete`：刪除失敗時手機仍在清單，連線仍中斷。
 
 - [ ] **Step 2: 跑測試確認失敗**
 

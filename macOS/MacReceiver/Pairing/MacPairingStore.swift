@@ -185,8 +185,10 @@ final class MacPairingStore: PairingStoring {
     }
 
     /// A new and a replaced phone are stored in the same order: the key is staged, the record is written, and the rename of the
-    /// key is the one commit point. A failure leaves nothing staged. A new phone then leaves no record either; a replaced phone
-    /// keeps its old key and still loads, though after a failed rename of the key its record may already hold the new name.
+    /// key is the one commit point. A new phone also has a leftover key of its id removed, after the staging and before the
+    /// record. A failure leaves nothing staged. A new phone then leaves no record either, unless the leftover key could not be
+    /// removed, which leaves the files as they were. A replaced phone keeps its old key and still loads, though after a failed
+    /// rename of the key its record may already hold the new name.
     func save(_ phone: PairedPhone) throws {
         let existing = loadPhones()
         let replacing = existing.contains { $0.identity.id == phone.identity.id }
@@ -200,17 +202,21 @@ final class MacPairingStore: PairingStoring {
         guard let json = try? JSONEncoder().encode(record) else { throw PairingStoreError.file("encode") }
         let keyTarget = keyFile(phone.identity.id)
         let recordTarget = recordFile(phone.identity.id)
-        // A key left without its record (a removal that half failed) goes first: next to the new record it would bring the
-        // removed phone back if this save stopped half way.
-        if !replacing, !removeFile(keyTarget) { try fail("remove leftover key") }
+        // Nothing is removed before the new key is safely on disk: `loadPhones` also leaves out a phone whose files cannot be
+        // read for a moment (no file descriptor left), which then looks new here.
         let stagedKey = try stage(key, for: keyTarget, directory: phonesDirectory)
+        var removesRecordOnFailure = false
         do {
+            // A key left without its record (a removal that half failed) goes before the record is written: next to the new
+            // record it would bring the removed phone back if this save stopped half way.
+            if !replacing, !removeFile(keyTarget) { try fail("remove leftover key") }
+            removesRecordOnFailure = !replacing
             try writeAtomically(json, to: recordTarget, directory: phonesDirectory)
             try commit(stagedKey, to: keyTarget)
         } catch {
             unlink(stagedKey.path)
             // A new phone is stored in full or not at all.
-            if !replacing { unlink(recordTarget.path) }
+            if removesRecordOnFailure { unlink(recordTarget.path) }
             throw error
         }
     }
@@ -309,7 +315,8 @@ final class MacPairingStore: PairingStoring {
     }
 
     /// Removes the temporary files of `stage` that a crash left behind. Nothing is created, and a symlink in place of a
-    /// directory is not followed.
+    /// directory is not followed. A second running copy of the app could remove a file that the first is about to commit; that
+    /// save then throws and the old key stays.
     private func removeStagedLeftovers() {
         guard isRealDirectory(directory) else { return }
         removeStagedFiles(in: directory) { $0 == Self.hostFileName }
