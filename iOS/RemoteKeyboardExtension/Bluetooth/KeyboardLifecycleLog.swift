@@ -16,6 +16,8 @@ enum KeyboardLifecycleLog {
         case ownerReleasedByDeinit(owner: UUID)
         case staleDisappearIgnored(owner: UUID)
         case vacantOwnerReclaimed(owner: UUID)
+        /// A session was replaced while keys were still unanswered. The number only, never what they were.
+        case sessionDropped(unanswered: Int)
         case managerCreated
         /// Full Access is off: the peripheral manager of an earlier controller was torn down.
         case managerReleasedNoFullAccess
@@ -60,6 +62,8 @@ enum KeyboardLifecycleLog {
             logger.notice("disappear ignored for stale \(owner.uuidString.prefix(8), privacy: .public)")
         case .vacantOwnerReclaimed(let owner):
             logger.notice("vacant owner reclaimed by \(owner.uuidString.prefix(8), privacy: .public)")
+        case .sessionDropped(let unanswered):
+            logger.notice("session dropped unanswered=\(unanswered, privacy: .public)")
         case .managerCreated:
             logger.notice("manager created")
         case .managerReleasedNoFullAccess:
