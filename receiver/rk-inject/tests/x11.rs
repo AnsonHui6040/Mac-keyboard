@@ -31,7 +31,7 @@ const FOREIGN_KEY: u32 = 0xffca;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Seen {
-    Key { sym: u32, ch: char },
+    Key { code: u8, sym: u32, ch: char },
     Button { number: u8, down: bool },
 }
 
@@ -123,6 +123,15 @@ impl Desk {
             .collect()
     }
 
+    /// The keycodes of the modifier map, a row of equal length for each of the eight modifiers.
+    fn modifier_keycodes(&self) -> Vec<u8> {
+        self.conn.get_modifier_mapping().unwrap().reply().unwrap().keycodes
+    }
+
+    fn pressed_keycodes(&self) -> Vec<u8> {
+        self.seen().iter().filter_map(|s| if let Seen::Key { code, .. } = s { Some(*code) } else { None }).collect()
+    }
+
     fn empty_keycodes(&self) -> Vec<u8> {
         self.mapping().into_iter().filter(|(_, syms)| syms.is_empty()).map(|(code, _)| code).collect()
     }
@@ -189,7 +198,12 @@ fn read_events(conn: &RustConnection, seen: &Mutex<Vec<Seen>>) {
                 if e.state.contains(KeyButMask::LOCK) && !shift {
                     ch = ch.to_uppercase().next().unwrap_or(ch);
                 }
-                Seen::Key { sym, ch }
+                // With Control, Alt or Super held this is a shortcut to the program, not a character.
+                if e.state.intersects(KeyButMask::CONTROL | KeyButMask::MOD1 | KeyButMask::MOD4) {
+                    Seen::Key { code: e.detail, sym: 0, ch: '\u{fffd}' }
+                } else {
+                    Seen::Key { code: e.detail, sym, ch }
+                }
             }
             _ => continue,
         };
@@ -275,6 +289,57 @@ fn a_new_layout_while_running_is_honoured() {
         wanted.push_str(text);
         assert_eq!(desk.typed(wanted.chars().count()), wanted, "{name}");
     }
+}
+
+/// As many different characters as there are spare keycodes and ten more, so that every spare one gets its turn.
+fn more_characters_than(keycodes: usize) -> String {
+    (0x4e00..).take(keycodes + 10).filter_map(char::from_u32).collect()
+}
+
+#[test]
+#[ignore = "needs an X server"]
+fn keycodes_that_act_as_modifiers_are_never_used() {
+    let desk = Desk::open();
+    let _restore = Layout;
+    // As some layouts ship them: Alt and Super keycodes without a keysym, still in the modifier map.
+    let acting = [204, 205, 206];
+    for code in acting {
+        desk.bind(code, 0);
+    }
+    let (empty, modifiers) = (desk.empty_keycodes(), desk.modifier_keycodes());
+    for code in acting {
+        assert!(empty.contains(&code) && modifiers.contains(&code), "the precondition does not hold for {code}");
+    }
+    let text = more_characters_than(empty.len());
+    let mut injector = injector();
+    injector.text(&text).unwrap();
+    let typed = desk.typed(text.chars().count());
+    assert!(!desk.pressed_keycodes().iter().any(|code| acting.contains(code)), "a modifier keycode was pressed");
+    assert_eq!(typed, text);
+}
+
+#[test]
+#[ignore = "needs an X server"]
+fn a_spare_keycode_that_becomes_a_modifier_while_running_is_not_bound() {
+    let desk = Desk::open();
+    let _restore = Layout;
+    let spare = desk.empty_keycodes();
+    let mut injector = injector();
+    // Put the first spare keycode on Super (Mod4, the seventh row) after the session has counted it as spare.
+    let before = desk.modifier_keycodes();
+    let wider: Vec<u8> = before
+        .chunks(before.len() / 8)
+        .enumerate()
+        .flat_map(|(row, keys)| keys.iter().copied().chain([if row == 6 { spare[0] } else { 0 }]))
+        .collect();
+    desk.conn.set_modifier_mapping(&wider).unwrap().reply().unwrap();
+    assert!(desk.modifier_keycodes().contains(&spare[0]) && desk.empty_keycodes().contains(&spare[0]));
+    let text = more_characters_than(spare.len());
+    injector.text(&text).unwrap();
+    let typed = desk.typed(text.chars().count());
+    desk.conn.set_modifier_mapping(&before).unwrap().reply().unwrap();
+    assert!(!desk.pressed_keycodes().contains(&spare[0]), "a modifier keycode was pressed");
+    assert_eq!(typed, text);
 }
 
 #[test]

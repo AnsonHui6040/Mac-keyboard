@@ -24,7 +24,7 @@ Debian 13、Xfce、X11，已接上 Logitech 實體鍵盤，螢幕沒有鎖定，
 | 項目 | 結果 |
 |---|---|
 | `cargo test --workspace` | 879 項通過，0 項失敗 |
-| X11 測試（`xvfb-run`，真正的 X server，沒有桌面程式） | 16 項通過；連續 5 次通過，另在 4 個 CPU 全滿時 3 次通過 |
+| X11 測試（`xvfb-run`，真正的 X server，沒有桌面程式） | 18 項通過，連續 5 次通過（最後 2 項是修正 MiniPC 發現的問題時加入；之前的 16 項另在 4 個 CPU 全滿時 3 次通過） |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 沒有警告 |
 | Ubuntu 的 portal 路徑 | 現有測試全部保留；等候時間不變 |
 
@@ -53,7 +53,30 @@ Debian 13、Xfce、X11，已接上 Logitech 實體鍵盤，螢幕沒有鎖定，
 
 ### MiniPC（成品程式碼）
 
-TBD，等 CI 產生 `linux_selftest` 後執行。
+第一輪（2026-12-25，`302afc8`，每次 443 個字元）：
+
+| 程式 | 次數 | 錯字 |
+|---|---|---|
+| mousepad | 3 | 0、0、0 |
+| xfce4-terminal | 3 | 0、0、0 |
+| chromium | 3 | 0、0、0 |
+| mousepad，CPU 全滿 | 2 | 0、0 |
+| firefox-esr 153.9.0 | 全部未完成 | 輸入約 7 秒後 Firefox 自行開啟書籤視窗，測試停止 |
+
+Firefox 的原因：MiniPC 的鍵碼 204、205 和 206 沒有鍵值，但仍在修飾鍵對照表內（`xmodmap -pm`：204、205 屬 Mod1，206 屬 Mod4）。程式把它們當作可用的鍵碼，令部分文字變成 Alt 或 Super 組合鍵；其他程式不受影響，所以比對文字找不到這個問題。
+
+雲端測試環境重現（Firefox 153.9.0，把這 3 個鍵碼設為相同狀態，共 22 個空鍵碼）：
+
+| 版本 | 程式 | 結果 |
+|---|---|---|
+| 修正前 | firefox | 6.6 秒後失去焦點，未完成 |
+| 修正前 | mousepad | 錯字 0 |
+| 修正後 | firefox（2 次） | 錯字 0、0 |
+| 修正後 | mousepad | 錯字 0 |
+
+修正：不再使用修飾鍵對照表內的鍵碼，並加入 2 項先失敗後通過的測試；所有打字測試收到帶有 Control、Alt 或 Super 的字元都算失敗。
+
+第二輪（修正後，MiniPC）：TBD，等 CI 產生 `linux_selftest` 後執行。
 
 ### 使用者實機驗收
 

@@ -150,14 +150,24 @@ impl X11Session {
         self.conn.change_keyboard_mapping(1, code, 2, &[sym, sym]).map_err(|_| failed())?.check().map_err(|_| failed())
     }
 
-    /// Looks for the spare keycodes again: those with no symbol at any level, and those still holding what this session put
-    /// there. Only when there is none at all, those that hold one Unicode symbol and nothing else are taken over too: they are
-    /// what a receiver that was killed left behind, and it would otherwise never connect again. Not while another keycode is
-    /// to be had, because such a binding may be another program's, in use at this moment. Only the Unicode range counts: the
+    /// The keycodes the server treats as Shift, Control, Alt, Super and so on, whether or not they have a symbol.
+    fn modifiers(&self) -> Result<Vec<u8>, InjectError> {
+        let reply = self.conn.get_modifier_mapping().map_err(|_| failed())?.reply().map_err(|_| failed())?;
+        Ok(reply.keycodes)
+    }
+
+    /// Looks for the spare keycodes again. A spare keycode is one that is not in the modifier map and has no symbol at any
+    /// level, or still holds what this session put there. Having no symbol is not enough: some layouts leave Alt and Super
+    /// keycodes empty but in the modifier map, and a character typed on one reaches the program as a shortcut.
+    ///
+    /// Only when there is none at all, those that hold one Unicode symbol and nothing else are taken over too: they are what
+    /// a receiver that was killed left behind, and it would otherwise never connect again. Not while another keycode is to be
+    /// had, because such a binding may be another program's, in use at this moment. Only the Unicode range counts: the
     /// layout's media keys (`XF86…`, 0x1008FFxx) lie above it and are alone on their keycodes too.
     fn rescan(&mut self) -> Result<(), InjectError> {
         let (min, max) = self.keycodes();
         let (syms, per) = self.mapping(min, max - min + 1)?;
+        let modifiers = self.modifiers()?;
         let mut spare = Vec::new();
         for (code, syms) in (min..=max).zip(syms.chunks(per)) {
             if self.ours.get(&code).is_some_and(|sym| holds(syms, *sym)) {
@@ -169,8 +179,9 @@ impl X11Session {
                 spare.push(code);
             }
         }
+        spare.retain(|code| !modifiers.contains(code));
         if spare.is_empty() {
-            for (code, syms) in (min..=max).zip(syms.chunks(per)) {
+            for (code, syms) in (min..=max).zip(syms.chunks(per)).filter(|(code, _)| !modifiers.contains(code)) {
                 let first = syms.iter().copied().find(|s| *s != 0);
                 if let Some(sym) = first.filter(|sym| UNICODE_KEYSYMS.contains(sym) && holds(syms, *sym)) {
                     self.ours.insert(code, sym);
@@ -193,7 +204,10 @@ impl X11Session {
                 Slot::Held(code) if holds(&self.syms_of(code)?, sym) => return Ok(code),
                 Slot::Bind(code) => {
                     let syms = self.syms_of(code)?;
-                    if syms.iter().all(|s| *s == 0) || self.ours.get(&code).is_some_and(|old| holds(&syms, *old)) {
+                    let free = syms.iter().all(|s| *s == 0) || self.ours.get(&code).is_some_and(|old| holds(&syms, *old));
+                    // The modifier map is looked at only before binding. A keycode already bound still typing its symbol was
+                    // no modifier then, and a new keymap, which is what moves modifiers, takes the symbol away.
+                    if free && !self.modifiers()?.contains(&code) {
                         self.rebind(code, sym)?;
                         self.ours.insert(code, sym);
                         sleep(BIND_SETTLE);
