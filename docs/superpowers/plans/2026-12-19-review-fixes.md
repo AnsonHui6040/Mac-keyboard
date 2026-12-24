@@ -677,6 +677,8 @@ git commit -m "fix(linux): leave the clipboard alone when the user copied someth
 - Modify: `Packages/RemoteKeyboardCore/Sources/RemoteKeyboardCore/Keyboard/StatusLine.swift`（`text(...)` 非 Mac 分支）
 - Modify: `iOS/RemoteKeyboardApp/PairingView.swift`（`.confirming` 的「要配對的電腦」section）
 - Modify: `iOS/RemoteKeyboardApp/HomeView.swift`（`row(_:)`）
+- Modify: `iOS/RemoteKeyboardApp/TutorialView.swift`（「密碼保護」section）
+- Modify: `iOS/RemoteKeyboardApp/KeyboardPreviewView.swift`（非 Mac ready 預覽狀態的 `detail`）
 - Modify: `README.md` L19、L70；`README.en.md` 對應兩處
 - Test: `Packages/RemoteKeyboardCore/Tests/RemoteKeyboardCoreTests/StatusLineTests.swift`
 - Modify: `docs/superpowers/verification/2026-12-19-review-fixes.md`
@@ -684,22 +686,18 @@ git commit -m "fix(linux): leave the clipboard alone when the user copied someth
 **Interfaces:**
 - Produces:
   - `HostPlatform.focusGuardNotice: String?`：`.mac` → `nil`；`.windows`、`.linux` → `"沒有密碼欄保護：文字會送到最前面的視窗"`。
-  - `StatusLine.text(...)` 在 Remote、已連線、平台非 Mac、`receiver.ready == true` 時回 `base + "（無密碼欄保護）" + latency`；Mac 與未就緒的文字不變。
+  - `HostPlatform.focusGuardShortNotice: String?`：`.mac` → `nil`；`.windows`、`.linux` → `"沒有密碼欄保護"`（主機清單用）。
+  - `StatusLine.text(...)` 在 Remote、已連線、平台非 Mac、trusted、`receiver.ready == true` 時回 `base + "（無密碼欄保護）" + latency`；Mac、未就緒、等待、未授權、未配對的文字不變。這一行只在 DEBUG build 作為狀態格的 accessibility label（VoiceOver 與 UI 測試讀到的文字），Release 的 VoiceOver 讀的是 `display(...)` 的文字；畫面上的狀態格來自 `display(...)`，不改，仍顯示「已連接」。
+  - 傳送文字的行為不變。
 
 - [ ] **Step 1: 寫失敗測試**
 
-```swift
-func testNonMacReadyLineSaysThereIsNoPasswordFieldProtection() {
-    let status = ReceiverStatus(ready: true, appName: nil, focusEpoch: 4)
-    XCTAssertEqual(StatusLine.text(mode: .remote, link: .connected, receiver: status, platform: .windows), "電腦（無密碼欄保護）")
-    XCTAssertEqual(StatusLine.text(mode: .remote, link: .connected, receiver: status, platform: .mac), "Mac")
-}
-func testFocusGuardNoticeOnlyForWindowsAndLinux() {
-    XCTAssertNil(HostPlatform.mac.focusGuardNotice)
-    XCTAssertNotNil(HostPlatform.windows.focusGuardNotice)
-    XCTAssertNotNil(HostPlatform.linux.focusGuardNotice)
-}
-```
+在 `StatusLineTests` 加測試，斷言完整文字（不只 `NotNil`），Windows 與 Linux 都測：
+
+- `focusGuardNotice`、`focusGuardShortNotice`：Mac 為 `nil`，Windows、Linux 為上述文字。
+- ready：`電腦（無密碼欄保護）`；有延遲時 `電腦（無密碼欄保護） (120 ms)`；有 appName 時 `電腦 → Notepad（無密碼欄保護）`。
+- 未就緒、等待狀態、未授權的文字不含新文字。
+- ready 的 Windows 主機，`display(...)` 仍為「已連接」／`.connected`。
 
 檢查 `StatusLineTests` 內既有斷言非 Mac ready 文字的測試，改為新文字。
 
@@ -710,9 +708,9 @@ Expected: FAIL。
 
 - [ ] **Step 3: 實作 Core 兩處**
 
-- [ ] **Step 4: App 兩處**
+- [ ] **Step 4: App 四處**
 
-`PairingView` 在 `Text(host.platform.displayName)` 下方，`focusGuardNotice` 非 `nil` 時加一行 `.foregroundStyle(.orange)` 的 `Text`；`HomeView.row` 的 footnote 改為 `displayName` 加（非 `nil` 時）「・沒有密碼欄保護」。
+`PairingView` 在 `Text(host.platform.displayName)` 下方，`focusGuardNotice` 非 `nil` 時加一行 `.foregroundStyle(.orange)` 的 `Text`；`HomeView.row` 的 footnote 改為 `displayName` 加（非 `nil` 時）「・」與 `focusGuardShortNotice`。`TutorialView` 的「密碼保護」section 在原兩行後加一行「Windows 與 Linux 電腦沒有這項保護，文字會送到最前面的視窗，包括密碼欄。」。`KeyboardPreviewView` 中 ready 的非 Mac 預覽狀態，`detail` 由「電腦」改為「電腦（無密碼欄保護）」。
 
 - [ ] **Step 5: README**
 

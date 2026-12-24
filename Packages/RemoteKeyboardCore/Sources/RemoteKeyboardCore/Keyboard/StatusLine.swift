@@ -10,6 +10,10 @@ public enum StatusLine {
     /// The noun as the first word of a sentence: Mac is set apart from the Chinese after it by a space, 「電腦」 is not.
     private static func lead(_ platform: HostPlatform) -> String { platform == .mac ? "Mac " : "電腦" }
 
+    /// The full status sentence; the visible cell is `display(...)`. The keyboard exposes this one as the accessibility
+    /// label (what VoiceOver reads) in Debug builds only. A ready Windows or Linux receiver is marked as having no
+    /// password-field protection.
+    ///
     /// - Parameters:
     ///   - connectedMs: shown-to-connected time of this appearance; only used while the link is connected.
     ///   - paired: whether this iPhone holds a pair key. Only Remote mode depends on it.
@@ -27,7 +31,7 @@ public enum StatusLine {
         let name = noun(platform)
         let base = receiver?.appName.map { "\(name) → \($0)" } ?? name
         guard let receiver else { return base + "（等待狀態）" + latency }
-        guard platform == .mac else { return (receiver.ready ? base : base + "（無法輸入）") + latency }
+        guard platform == .mac else { return base + (receiver.ready ? "（無密碼欄保護）" : "（無法輸入）") + latency }
         if receiver.inputBlocked { return base + "（密碼欄，不能輸入）" + latency }
         return (receiver.ready ? base : base + "（無輸入欄位）") + latency
     }

@@ -16,7 +16,7 @@ The app and the install tutorial video are in Traditional Chinese. The whole use
 - Input methods: English, symbols, Chinese handwriting and Quick (速成), a simplified form of Cangjie.
 - Trackpad (觸控板): move, click, double-click, right-click, drag and scroll.
 - First-time guide and tutorial: the first time you open the app, a four-page introduction appears, which you can skip. After that, open Tutorial (使用教學) in the app. The panel in the Mac menu bar also has Tutorial (使用教學).
-- Password protection: fields that the system marks as password fields, Secure Input and the Mac's lock screen receive no text. For other cases, see "Privacy and security" below.
+- Password protection (Mac): fields that the system marks as password fields, Secure Input and the Mac's lock screen receive no text. Windows and Linux do not have this protection. For other cases, see "Privacy and security" below.
 
 ## Requirements
 
@@ -67,7 +67,7 @@ On a first install, read the chapters in order. The whole manual is in English, 
 
 ## Privacy and security
 
-- Your text goes only to the Mac you paired, encrypted over Bluetooth. It is never sent to the developer or to any server. The app's logs record only the type of event, the length, the time and the result, never the text itself.
+- Your text goes only to the computer you paired (Mac, Windows or Linux), encrypted over Bluetooth. It is never sent to the developer or to any server. The app's logs record only the type of event, the length, the time and the result, never the text itself.
 - The keyboard needs Allow Full Access. Mac Receiver needs the Bluetooth and Accessibility permissions. What each one is used for is written in the privacy note.
 - Handwriting recognition uses Google ML Kit. When you use handwriting, ML Kit connects to Google to download its model and sends usage and performance data.
 - The Windows and Linux receivers have no focus safety gate. Text goes to the window that is in front, password fields included.

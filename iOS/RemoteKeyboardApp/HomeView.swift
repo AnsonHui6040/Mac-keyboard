@@ -298,7 +298,8 @@ struct HostListPage: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(host.name).foregroundStyle(.primary)
-                    Text(host.platform.displayName).font(.footnote).foregroundStyle(.secondary)
+                    Text([host.platform.displayName, host.platform.focusGuardShortNotice].compactMap { $0 }.joined(separator: "・"))
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if isCurrent {

@@ -27,6 +27,11 @@ struct PairingView: View {
                         .accessibilityIdentifier("rk.pairing.hostName")
                     Text(host.platform.displayName)
                         .foregroundStyle(.secondary)
+                    if let notice = host.platform.focusGuardNotice {
+                        Text(notice)
+                            .foregroundStyle(.orange)
+                            .accessibilityIdentifier("rk.pairing.focusGuardNotice")
+                    }
                 }
                 Section("配對碼") {
                     Text(sas)

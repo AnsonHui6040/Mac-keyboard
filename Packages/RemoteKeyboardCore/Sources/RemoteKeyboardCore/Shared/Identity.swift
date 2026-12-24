@@ -12,7 +12,7 @@ extension HostPlatform {
     public var focusGuardNotice: String? {
         switch self {
         case .mac: return nil
-        case .windows, .linux: return nil
+        case .windows, .linux: return "沒有密碼欄保護：文字會送到最前面的視窗"
         }
     }
 
@@ -20,7 +20,7 @@ extension HostPlatform {
     public var focusGuardShortNotice: String? {
         switch self {
         case .mac: return nil
-        case .windows, .linux: return nil
+        case .windows, .linux: return "沒有密碼欄保護"
         }
     }
 }

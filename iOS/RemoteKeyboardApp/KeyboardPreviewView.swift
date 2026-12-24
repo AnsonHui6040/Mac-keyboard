@@ -193,7 +193,7 @@ private struct KeyboardPreviewRepresentable: UIViewRepresentable {
             return (
                 make(
                     status: StatusLine.Display(text: StatusLine.connectedText, tone: .connected, title: longHostName, switchesHost: true),
-                    detail: "電腦"),
+                    detail: "電腦（無密碼欄保護）"),
                 .off)
         case "caps":
             return (make(), .capsLock)
