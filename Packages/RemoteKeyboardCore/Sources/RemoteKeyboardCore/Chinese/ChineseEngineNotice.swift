@@ -7,6 +7,7 @@ public enum ChineseEngineNotice {
     /// The notice for the page shown, or nil when there is nothing to say: only on the Chinese page, and only while the
     /// method in use is the keyed one that failed to load.
     public static func text(page: KeyboardPage, method: ChineseInputMethodID?, failed: ChineseInputMethodID?) -> String? {
-        nil
+        guard page == .chinese, let method, method.isKeyed, method == failed else { return nil }
+        return method == .quick ? quickUnavailableText : keyedUnavailableText
     }
 }
