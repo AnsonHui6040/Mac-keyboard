@@ -21,7 +21,7 @@ protocol PairingStoring: AnyObject {
     /// Stores a phone. One with the same id is replaced and keeps its place; a ninth phone throws `.full`.
     func save(_ phone: PairedPhone) throws
     /// Removing a phone that is not there is not an error.
-    func delete(phoneId: Data)
+    @discardableResult func delete(phoneId: Data) -> Bool
     /// Removes the pair key of protocol v3, which cannot be used any more (docs/protocol/v4.md §10).
     func removeLegacyKey()
 }
@@ -200,9 +200,10 @@ final class MacPairingStore: PairingStoring {
         }
     }
 
-    func delete(phoneId: Data) {
+    @discardableResult func delete(phoneId: Data) -> Bool {
         unlink(keyFile(phoneId).path)
         unlink(recordFile(phoneId).path)
+        return true
     }
 
     private func previousAdded(_ id: Data) -> Double? {
