@@ -16,6 +16,11 @@ final class ChineseEngineNoticeTests: XCTestCase {
         XCTAssertNil(ChineseEngineNotice.text(page: .chinese, method: .pinyin, failed: nil))
     }
 
+    func testNoticeWording() {
+        XCTAssertEqual(ChineseEngineNotice.keyedUnavailableText, "中文輸入暫時無法使用，請到 App 改用手寫")
+        XCTAssertEqual(ChineseEngineNotice.quickUnavailableText, "速成字碼表無法載入")
+    }
+
     func testEveryKeyedMethodHasANotice() {
         for method in ChineseInputMethodID.allCases where method.isKeyed {
             XCTAssertNotNil(ChineseEngineNotice.text(page: .chinese, method: method, failed: method), method.rawValue)
