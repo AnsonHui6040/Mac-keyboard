@@ -387,7 +387,7 @@ final class ReceiverSecurity: ObservableObject {
     func removePhone(id: Data) {
         let wasTyping = connectedPhoneId == id && handshake?.isAuthenticated == true
         let handshaking = central.connectionRoute == .selected && handshake != nil && handshake?.isAuthenticated == false
-        store.delete(phoneId: id)
+        if !store.delete(phoneId: id) { Self.log.error("pairing delete failed") }
         refreshPairedState()
         guard wasTyping || handshaking else { return }
         // The goodbye is sealed while the handshake still exists; whichever disconnect comes first writes it.

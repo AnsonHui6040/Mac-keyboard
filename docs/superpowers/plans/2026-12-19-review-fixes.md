@@ -28,7 +28,7 @@
 | P7 | R4 只處理 Windows 的逐字等待：等待改由 `App` 以計時器排程（`char_gap_ms` > 0 時逐個 Unicode scalar 注入），`WindowsInjector` 一律以 0 間隔建立。`char_gap_ms` 為 0（Linux 預設）時維持一次呼叫，不改 Linux 文字路徑 | Windows 預設 20 ms／字，2,000 bytes 的段落可佔住主迴圈逾 10 秒；Linux 已有段間 `stop` 檢查，貼上等待屬單段上限 |
 | P8 | R5 剪貼簿：貼上後先讀剪貼簿，內容仍是本次貼上的文字才還原或清除；已被換成其他內容（包括非文字）就不動。讀取失敗時沿用現行還原 | 避免覆寫使用者在貼上等待期間複製的新內容。保留非文字原內容需要新的 portal 能力，不在本計劃 |
 | P9 | R5 說明：在 App 配對確認頁、主機列表、鍵盤狀態詳情顯示「沒有密碼欄保護」；README 首段改為只對 Mac 承諾 | 審查 §5 R5：「在選主機、首次遠端輸入及草稿確認時清楚顯示能力」；首次遠端輸入以狀態詳情涵蓋 |
-| P10 | R9 Mac：替換既有配對時，新 key 先寫到暫存名，JSON 寫成功後才 `rename` 成正式 key 檔；新增配對沿用現行順序。`delete` 回傳是否兩個檔案都已不存在 | 單一提交點；舊 key 在 JSON 失敗時保持可用 |
+| P10 | R9 Mac：新增與替換配對用同一順序：key 先寫到暫存檔，再原子寫入 JSON，最後 `rename` 成正式 key 檔（唯一提交點）。`delete` 回傳是否兩個檔案都已不存在；啟動時清掉當機殘留的暫存檔 | 單一提交點；替換失敗時舊 key 保持可用；暫存檔可能含 key |
 | P11 | R7：中文引擎載入失敗後，在候選列持續顯示降級文字，直到換方案、換頁或載入成功；2 秒提示保留 | 核對報告 §3：已有 2 秒提示，缺的是持續狀態 |
 | P12 | 驗收紀錄寫在新檔 `docs/superpowers/verification/2026-12-19-review-fixes.md`，每個 Task 加一節；實機項目一律 TBD，模擬器結果另欄 | 專案守則：自動與實機分開，實機由 Anson 親測才算 PASS |
 
@@ -744,41 +744,19 @@ git commit -m "feat(app): say plainly that Windows and Linux hosts have no passw
 **Interfaces:**
 - Produces:
   - iPhone `PairingStore.savePairKey(_:hostId:) -> OSStatus`：先 `SecItemUpdate`（更新 `kSecValueData` 與 `kSecAttrAccessible`）；回 `errSecItemNotFound` 才 `SecItemAdd`。不再先刪。
-  - Mac `@discardableResult func delete(phoneId: Data) -> Bool`：兩個檔案都已不存在（`unlink` 成功或 `errno == ENOENT`）回 `true`。呼叫端在 `false` 時寫 log `pairing delete failed`（不含 id 以外內容）。
-  - Mac `save(_:)` 替換既有配對時：key 先寫到 `phonesDirectory/.<stem>.key.pending`（`writeAtomically`），再寫 JSON，最後 `rename(pending, keyFile)`；JSON 或 rename 失敗則 `unlink(pending)` 並拋錯。新增配對維持現行順序。`loadPhones` 只認 `.key`／`.json` 結尾，`.pending` 自然被忽略；`init` 時清掉殘留的 `.pending`。
+  - Mac `@discardableResult func delete(phoneId: Data) -> Bool`：先 key 後 JSON，兩個都一定嘗試；之後兩個檔案都不存在（`unlink` 成功或 `errno == ENOENT`）才回 `true`。呼叫端在 `false` 時寫 log `pairing delete failed`（不含 key、id、名稱）。
+  - Mac `writeAtomically` 拆成 `stage(_:for:directory:)`（建 0600 暫存檔 `.<目標檔名>.<UUID>.tmp`、寫入、`fsync`，任一步失敗即移除）與 `commit(_:to:)`（`rename`；失敗時移除暫存檔並以 `rename` 的 errno 拋錯）。不另設 `.pending` 名稱。
+  - Mac `save(_:)` 新增與替換用同一順序：stage key → 原子寫 JSON → commit key（唯一提交點）。任何失敗都移除暫存 key 並拋錯。新增配對（原本沒存）先刪掉同 id 的殘留 key 檔，刪不掉就在寫任何東西前拋錯；新增配對 commit 失敗時也刪掉剛寫的 JSON。替換失敗時舊 key 可用、手機仍載入得到（key commit 失敗時名稱可能已是新的）。
+  - Mac `init`：清掉 `phones/` 與儲存目錄裡符合 `.host.json.<UUID>.tmp`、`.<32 hex>.key.<UUID>.tmp`、`.<32 hex>.json.<UUID>.tmp` 的殘留一般檔案；不跟隨 symlink 目錄，不動其他檔案，目錄不存在時什麼都不建。
 
 - [ ] **Step 1: 寫失敗測試（Mac）**
 
-```swift
-func testReplacingAPhoneWhoseRecordCannotBeWrittenKeepsTheOldKey() throws {
-    let store = makeStore()
-    let first = phone(id: 1, key: 0xA1)                // 依現有輔助
-    try store.save(first)
-    // A directory in place of the record makes the JSON write fail.
-    let record = try onlyFile(endingWith: ".json")
-    try FileManager.default.removeItem(at: record)
-    try FileManager.default.createDirectory(at: record.appendingPathComponent("block"), withIntermediateDirectories: true)
-    XCTAssertThrowsError(try store.save(phone(id: 1, key: 0xB2)))
-    XCTAssertEqual(try Data(contentsOf: try onlyFile(endingWith: ".key")), Data(repeating: 0xA1, count: 32))
-    XCTAssertTrue(try pendingFiles().isEmpty)
-}
-
-func testDeleteReportsWhetherThePhoneIsGone() throws {
-    let store = makeStore()
-    try store.save(phone(id: 1, key: 0xA1))
-    XCTAssertTrue(store.delete(phoneId: phone(id: 1, key: 0xA1).identity.id))
-    XCTAssertTrue(store.delete(phoneId: Data(repeating: 9, count: 16)), "a phone that is not there is gone")
-}
-
-func testLeftoverPendingKeyIsRemovedOnStart() throws { /* 放一個 .x.key.pending，新建 store 後消失 */ }
-```
-
-`onlyFile(endingWith:)`、`pendingFiles()` 為測試內小輔助（列出 `phones` 目錄）；`phone(id:key:)` 沿用或比照現有建構。
+以 `chflags(path, UInt32(UF_IMMUTABLE))` 讓單一步驟失敗（檔案仍可讀，`defer` 內清除旗標）。涵蓋：JSON 寫不進／key 換不掉時舊 key 保留且無暫存檔；清旗標後可再存；殘留 key 被換掉、刪不掉時不寫 JSON；`delete` 的 `true`／`false` 各情形；啟動清暫存檔且不動無關檔案、不建目錄。`ReceiverSecurityTests` 加 `FakePairingStore.failDelete`：刪除失敗時手機仍在清單，連線仍中斷。
 
 - [ ] **Step 2: 跑測試確認失敗**
 
 Run: `xcodebuild … test -only-testing:MacReceiverTests/MacPairingStoreTests`
-Expected: 第一個 FAIL（key 已變 B2），`delete` 測試編譯失敗。
+Expected（`delete` 只放一個回 `true` 的 stub）：JSON 寫不進的替換、`delete` 回 `false`、啟動清暫存檔的測試 FAIL。
 
 - [ ] **Step 3: 實作 Mac 與呼叫端**
 
@@ -788,7 +766,7 @@ Expected: 第一個 FAIL（key 已變 B2），`delete` 測試編譯失敗。
 
 - [ ] **Step 5: privacy-note L30**
 
-Mac 改為「每部 iPhone 一組檔案，放在 `~/Library/Application Support/RemoteKeyboardReceiver/phones/`」；Linux 改為「Secret Service（例如 GNOME 鑰匙圈）；沒有可用的 Secret Service 時，改存在只有你的帳號能讀的檔案（權限 0600）」。路徑以 `MacPairingStore.defaultDirectory` 與 `rk-receiver/src/platform/linux_logic.rs` 實際值為準。
+Mac 改為「每部 iPhone 一組檔案，放在 `~/Library/Application Support/RemoteKeyboardReceiver/phones/`」；Linux 改為「Secret Service（例如 GNOME 鑰匙圈）；沒有可用的 Secret Service 時，改存在只有你的帳號能讀的檔案（權限 0600），預設 `~/.local/share/remote-keyboard/phones.json`」。路徑以 `MacPairingStore.defaultDirectory` 與 `rk-receiver/src/platform/linux_logic.rs` 實際值為準。
 
 - [ ] **Step 6: 跑測試確認通過**
 
