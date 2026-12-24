@@ -17,6 +17,8 @@ USAGE
 IPA=""
 EXP_ID=""; EXP_VER=""; EXP_BUILD=""; EXP_MIN=""; REPORT=""
 GROUP="group.com.ansonhui.remotekeyboard"
+# 只在 #if DEBUG 內定義或使用的識別字；Release 的 app 與 appex 不得含有。Release 找不到、Debug 找得到，所以檢查有鑑別力。
+DEBUG_ONLY_IPA=("RKMEAS" "MeasureLaunchConfig" "AdvertProbeView" "KeyboardPreviewView" "ProbingRemoteSink" "MeasurementRunner")
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -45,6 +47,7 @@ if [ ! -f "$IPA" ]; then
   record FAIL 1 "IPA 不存在"
   for n in 2 3 4 5 6 7 8 9 10; do record BLOCKED "$n" "沒有 IPA"; done
   record BLOCKED 11 "沒有 IPA"
+  record BLOCKED 12 "沒有 IPA"
   finish
 fi
 X="$WORK/x"; mkdir -p "$X"
@@ -52,6 +55,7 @@ if ! ditto -x -k "$IPA" "$X" 2>"$WORK/unzip.err"; then
   record FAIL 1 "IPA 無法解壓"
   for n in 2 3 4 5 6 7 8 9 10; do record BLOCKED "$n" "無法解壓"; done
   record BLOCKED 11 "無法解壓"
+  record BLOCKED 12 "無法解壓"
   finish
 fi
 record PASS 1 "IPA 存在且可解壓"
@@ -193,5 +197,15 @@ fi
 
 # 11 SHA-256
 check_sha256 11 "$IPA" "IPA"
+
+# 12 DEBUG 專用內容不得出現（.app 含 PlugIns）
+if [ -n "$APP" ]; then
+  scan_bundle_strings "$APP" "${DEBUG_ONLY_IPA[@]}"
+  if [ -n "$SCAN_FOUND" ]; then record FAIL 12 "DEBUG 專用字串或無法掃描的檔案：$SCAN_FOUND"
+  elif [ "$SCAN_COUNT" -eq 0 ]; then record FAIL 12 "沒有可掃描的 Mach-O，無法確認 DEBUG 專用字串"
+  else record PASS 12 "${SCAN_COUNT} 個 Mach-O 找不到 DEBUG 專用字串：${DEBUG_ONLY_IPA[*]}"; fi
+else
+  record BLOCKED 12 "找不到唯一的 .app"
+fi
 
 finish

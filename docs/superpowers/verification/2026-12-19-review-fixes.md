@@ -17,7 +17,7 @@
 - Task 8：配對儲存一致性（R9）
 - Task 9：中文引擎載入失敗時持續提示（R7）
 - Task 10：觸控板開啟前確認可完整送出封包（R8）
-- Task 11：未開始
+- Task 11：發佈檢查加入 DEBUG 專用字串（審查 §10）
 
 ## Task 1：Rust 點擊每包只按放一次（R1）
 
@@ -505,3 +505,51 @@ Extension 沒有單元測試 target，模擬器也沒有藍牙，所以 `openPoi
 | 同上 | iPhone＋Windows | TBD |
 | 同上 | iPhone＋Linux | TBD |
 | 上限小於 41 時顯示「無法連接觸控板」（沒有已知方法在一般裝置重現，遇到才記錄） | iPhone＋任何主機 | TBD |
+
+## Task 11：發佈檢查加入 DEBUG 專用字串（審查 §10）
+
+### 改了什麼
+
+- `scripts/validate-ipa.sh` 新增第 12 項：IPA 內任何 Mach-O 含有只在 `#if DEBUG` 使用的字串，就判為 FAIL。
+- `scripts/validate-mac-app.sh` 第 13 項原本已有同類檢查，但從來不會失敗，現在改用同一個共用函式。原因有兩個：
+  - `strings | grep -q` 在 `pipefail` 下，找到字串時整條 pipeline 反而當作失敗，結果判為「找不到」。
+  - Mac Debug 版的程式碼在 `MacReceiver.debug.dylib`，舊檢查只看主執行檔。
+- 檔案讀不到、資料夾列不完或沒有可掃描的檔案時判為 FAIL，不會當作合格。
+
+所以，過往 Mac 第 13 項的 PASS 不能作為證據。已另外掃描已發佈的 v0.2.1-alpha.1（IPA 與 Mac zip，SHA-256 與發佈的相符），沒有找到任何 DEBUG 專用字串。
+
+### 自動驗證
+
+在 Anson 的 Mac 上執行（macOS 27.3、Xcode 27.3、`/bin/bash` 3.2），commit `63a6496`。Debug 檔只供本機測試。
+
+| 對象 | 新腳本 | 舊腳本（`77881c7`） |
+|---|---|---|
+| Release IPA | PASS 12，結束碼 0 | 沒有這一項 |
+| Debug IPA | FAIL 12，列出 app 與 appex，結束碼 1 | 沒有發現 |
+| Debug IPA，appex 執行檔權限改為 0644 | FAIL 12，結束碼 1 | 未測 |
+| 不存在的 IPA | BLOCKED 12，結束碼 1 | 沒有這一項 |
+| Mac Release zip | PASS 13，結束碼 0 | 未測 |
+| Mac Debug zip | FAIL 13，列出 `MacReceiver.debug.dylib`，結束碼 1 | PASS 13（錯誤） |
+| `build-sidestore-ipa.sh`、`build-mac-receiver-release.sh` 正常建置 | 全部 PASS（12 項、14 項） | 不適用 |
+
+選用的字串（`strings -a` 計數，Release 的 app 與 appex 全部為 0）：
+
+| 字串 | Debug app | Debug appex |
+|---|---|---|
+| RKMEAS | 8 | 9 |
+| MeasureLaunchConfig | 1 | 1 |
+| AdvertProbeView | 3 | 0 |
+| KeyboardPreviewView | 2 | 0 |
+| ProbingRemoteSink | 0 | 2 |
+| MeasurementRunner | 0 | 7 |
+
+獨立審查：第一輪 REQUEST CHANGES，指出三個仍可能漏報的情況（沒有執行權限的檔案、列不出的資料夾、磁碟已滿），全部已修正；第二輪 APPROVE。後兩個情況只在 Linux 以模擬方式測試，沒有在 macOS 重現。
+
+已知限制：
+- 只找這幾個字串。日後新增的 DEBUG 程式碼如果不含它們，檢查不會發現。
+- `prerelease-check.sh` 第 188 行仍用 `echo | grep -q`；清單很長時可能誤報 FAIL。不在本項範圍，沒有修改。
+- `validate-ipa.sh` 的 IPA 檢查時間由約 0.7 秒增至約 2.1 秒。
+
+### 實機驗證
+
+不適用：只改發佈檢查腳本，App 內容不變。
