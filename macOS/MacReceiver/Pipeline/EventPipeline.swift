@@ -2,7 +2,8 @@ import Foundation
 import OSLog
 import RemoteKeyboardCore
 
-/// Turns each verified keyboard event into at most one injection and exactly one ack.
+/// Turns each verified keyboard event into at most one injection and at most one ack (no ack when the link the event
+/// came on is lost).
 ///
 /// Events arrive here only after `ReceiverSecurity` authenticated the connection and opened the sealed payload; the
 /// pipeline never sees a plaintext message from the radio.
@@ -14,6 +15,13 @@ import RemoteKeyboardCore
 /// Strictly one event at a time, in arrival order: events are queued into a stream and a single consumer finishes
 /// one (including its ASCII switch, settle and restore) before it reads the next. Fails closed: the focus is read
 /// fresh before the guard and once more right before posting. Logs carry kind, length, result and timing only.
+///
+/// An ack belongs to the link its event arrived on. The event in flight remembers the link generation it started in
+/// and checks it after the guard read and after each later focus read that follows a wait. If the link was lost
+/// meanwhile: an event not yet posted is abandoned (nothing typed, nothing remembered for deduplication, so the
+/// phone's resend is handled as new, and no ack); an event already posted stays remembered but its ack is dropped,
+/// since a later connection must not be told about an event of an earlier one. The resend gets the original code
+/// from the deduplicator.
 @MainActor
 final class EventPipeline {
     private static let log = Logger(subsystem: "com.ansonhui.remotekeyboard.receiver", category: "pipeline")
@@ -93,7 +101,8 @@ final class EventPipeline {
 
     /// Drops every item that is queued but not yet being processed. Called when receiving stops or the link
     /// is lost: keys typed for a connection that no longer exists are not injected later. The event already in
-    /// flight finishes under its own focus checks.
+    /// flight notices the new generation at its next focus read: if it has not posted yet it stops without typing
+    /// or acking; either way its ack is not sent.
     func discardQueued() { generation &+= 1 }
 
     // MARK: Decision mapping (pure)
@@ -132,15 +141,22 @@ final class EventPipeline {
     /// Handles one event to completion. Internal so tests can drive it without the stream.
     func process(_ event: KeyboardEvent) async {
         let started = ContinuousClock.now
-        let code = await handle(event)
+        let startedIn = generation
+        let result = await handle(event, startedIn: startedIn)
+        let (name, length) = Self.describe(event.kind)
+        // `nil`: abandoned before posting. A changed generation: the link this event came on is gone.
+        guard let code = result, generation == startedIn else {
+            Self.log.info("event ack dropped reason=link-lost kind=\(name, privacy: .public) length=\(length, privacy: .public)")
+            return
+        }
         sendAck(Ack(eventId: event.eventId, result: code))
         let elapsed = ContinuousClock.now - started
         let ms = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
-        let (name, length) = Self.describe(event.kind)
         Self.log.info("event kind=\(name, privacy: .public) length=\(length, privacy: .public) ack=\(code.rawValue, privacy: .public) ms=\(ms, privacy: .public)")
     }
 
-    private func handle(_ event: KeyboardEvent) async -> AckCode {
+    /// `nil` means the event was abandoned before posting because its link was lost.
+    private func handle(_ event: KeyboardEvent, startedIn: UInt64) async -> AckCode? {
         switch event.kind {
         case .ping(let shownAtMs, let connectedAtMs):
             // A probe: recorded and answered, never injected. It skips the deduplicator (no check, nothing
@@ -163,30 +179,37 @@ final class EventPipeline {
         case .outOfOrder: return .outOfOrder
         case .fresh: break
         }
-        let code = await decide(event)
+        // An abandoned event is not recorded: nothing was typed, so its resend must be processed, not repeated.
+        guard let code = await decide(event, startedIn: startedIn) else { return nil }
         deduplicator.record(event, result: code)
         return code
     }
 
-    /// The result for an event that is new and in order.
-    private func decide(_ event: KeyboardEvent) async -> AckCode {
+    /// The result for an event that is new and in order; `nil` when the link was lost before anything was posted.
+    private func decide(_ event: KeyboardEvent, startedIn: UInt64) async -> AckCode? {
         if case .text(let text) = event.kind, text.isEmpty { return .malformed }
         // An event typed before any status arrived has no epoch to compare, so it cannot be tied to a field.
         guard event.focusEpoch != nil else { return .staleFocus }
         // Fresh read immediately before the guard.
         let decision = FocusGuard.authorize(eventEpoch: event.focusEpoch, current: await snapshot())
+        // The link went while the focus was read; nothing was typed, so the resend must be processed, not repeated.
+        if generation != startedIn { return nil }
         if let refusal = Self.ackCode(for: decision) { return refusal }
 
         var lateDecision = InjectionDecision.allow
         var injected = false
+        var abandoned = false
         let result = await switcher.withASCII(isAuthorized: {
             // Re-run after the gate wait and before Escape: the focus may have moved while this call queued.
             lateDecision = FocusGuard.authorize(eventEpoch: event.focusEpoch, current: await snapshot())
-            return lateDecision == .allow
+            // The link may have gone while this call queued; Escape must not reach a field for a connection that ended.
+            if generation != startedIn { abandoned = true }
+            return lateDecision == .allow && !abandoned
         }) {
             // The switch and composition cancel take real time; confirm the focus once more before posting.
             lateDecision = FocusGuard.authorize(eventEpoch: event.focusEpoch, current: await snapshot())
-            guard lateDecision == .allow else { return }
+            if generation != startedIn { abandoned = true }
+            guard lateDecision == .allow, !abandoned else { return }
             injected = inject(event.kind)
         }
         switch result {
@@ -194,6 +217,7 @@ final class EventPipeline {
         case .injectedRestoreFailed: onInputSourceRestore(false)
         default: break
         }
+        if abandoned { return nil }
         return Self.ackCode(result: result, lateDecision: lateDecision, injected: injected)
     }
 
