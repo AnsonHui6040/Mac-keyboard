@@ -499,6 +499,16 @@ git commit -m "fix(keyboard): a new controller on a live link continues the queu
 - 連線釋放（`release`）或 `SetReceiving(false)`：清空 `pending_inputs`；在途事件記錄去重為 `InjectFailed`（已注入部分無法收回），不送 ACK。
 - 去重檢查前，若 `pending_inputs` 已有同一 `event_id`：忽略此封包（不注入、不 ACK，原事件完成時會回）。
 - 佇列已滿：該事件立即 ACK `InjectFailed`，不排入、不記錄去重。
+- 實作前核對程式後的修正（2026-12-24，與上文不同時以這裡為準）：
+  - 上限由 64 改為 4096：1,000 字的草稿若全是短行，可以一次送出約 1,000 個事件，64 會拒絕合法草稿的後半段。
+  - 間隔由 App 統一計時（`next_piece_ms`），跨事件同樣有效，不是每個事件各自計時。
+  - 只在 Windows 逐字排程；Linux 一向不讀 `char_gap_ms`，維持整段交給注入器。
+  - `\r\n` 是一個 piece，否則會變成兩次 Enter。
+  - 去重之外，再檢查佇列中同一 `sessionId` 的 `seq`，較舊的號碼回 `outOfOrder`。
+  - 只有本機主動停止（停止接收、刪除手機、結束程式）才清空佇列；藍牙斷線後，已收到的文字照現行打完，不送 ACK。
+  - Windows 的 tokio 計時器解析度約 15.6 毫秒，20 毫秒會變成約 31 毫秒；`runner.rs` 加精確計時器，避免打字變慢。
+  - `--inject-selftest` 沒有 App 迴圈，保留原本的間隔。
+  - `inject` log 仍是每段文字一行，不變成每字一行。
 - Ping、Probe、PointerOpen、PointerClose 不排隊，照現行立即處理與 ACK。`docs/protocol/v4.md` §7.4 目前寫 `ping` 與 `probe` 和其他事件依序處理後才回覆，本 Task 要把該行改為允許主機在輸入文字途中先回 `pong`（線上格式不變）。這樣長文字不會令手機 2 秒的存活探測過期（Task 4 審查發現）。
 
 - [ ] **Step 1: `Rig` 預設無間隔**
