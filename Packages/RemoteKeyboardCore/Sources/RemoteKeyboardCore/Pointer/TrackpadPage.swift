@@ -20,7 +20,10 @@ public enum TrackpadAvailability: Equatable, Sendable {
 }
 
 public enum TrackpadPage {
-    public static func availability(linkConnected: Bool, status: ReceiverStatus?, channel: PointerChannelPhase) -> TrackpadAvailability {
+    /// `packetFits` is `false` when the connection cannot carry a whole pointer packet, so the channel is not asked for.
+    public static func availability(
+        linkConnected: Bool, status: ReceiverStatus?, channel: PointerChannelPhase, packetFits: Bool = true
+    ) -> TrackpadAvailability {
         guard linkConnected else { return .offline }
         switch channel {
         case .open: return .ready
@@ -30,7 +33,8 @@ public enum TrackpadPage {
         case .closed:
             // A status without a grant is a Mac whose switch is off (or an older Receiver): it will not open.
             guard let status else { return .connecting }
-            return status.pointerGrant == nil ? .denied : .connecting
+            if status.pointerGrant == nil { return .denied }
+            return .connecting
         }
     }
 
