@@ -16,6 +16,12 @@ X.XSetErrorHandler.argtypes = [P]; H = C.CFUNCTYPE(I, P, P)(lambda a, b: 0); X.X
 d = X.XOpenDisplay(None)
 def focus():
     w, r = UL(), I(); X.XGetInputFocus(d, C.byref(w), C.byref(r)); return w.value
+X.XDisplayKeycodes.argtypes = [P, C.POINTER(I), C.POINTER(I)]; X.XGetKeyboardMapping.restype = C.POINTER(UL)
+X.XGetKeyboardMapping.argtypes = [P, C.c_ubyte, I, C.POINTER(I)]; X.XChangeKeyboardMapping.argtypes = [P, I, I, C.POINTER(UL), I]
+def empty_keycodes():
+    lo, hi, per = I(), I(), I(); X.XDisplayKeycodes(d, C.byref(lo), C.byref(hi)); n = hi.value - lo.value + 1
+    m = X.XGetKeyboardMapping(d, lo.value, n, C.byref(per)); per = per.value
+    return {lo.value + k for k in range(n) if not any(m[k * per + j] for j in range(per))}
 last = [""]
 class Page(http.server.BaseHTTPRequestHandler):   # serves the test page on this computer only and gets the counts back
     def do_GET(self):
@@ -35,19 +41,29 @@ cmd = {"mousepad": ["mousepad", "--disable-server", out],
        "xfce4-terminal": ["xfce4-terminal", "--disable-server", "-x", "sh", "-c", f"stty -icanon -echo; exec cat > {out}"],
        "chromium": [os.environ.get("CHROME", "chromium"), "--user-data-dir=" + W + "/prof", "--no-first-run", "--no-default-browser-check", "--password-store=basic", "--app=" + url] + os.environ.get("CHROME_ARGS", "").split(),
        "firefox": [shutil.which("firefox") or "firefox-esr", "--no-remote", "--profile", W + "/prof", url]}[app]
-os.makedirs(W + "/prof"); before = focus(); burn = []
+os.makedirs(W + "/prof")
+# A new Firefox profile opens its welcome and privacy pages a few seconds after the start, over the test page.
+prefs = {"browser.aboutwelcome.enabled": False, "datareporting.policy.dataSubmissionEnabled": False, "browser.shell.checkDefaultBrowser": False,
+         "startup.homepage_welcome_url": "", "startup.homepage_welcome_url.additional": "", "browser.startup.homepage_override.mstone": "ignore",
+         "termsofuse.bypassNotification": True, "browser.startup.page": 0}
+open(W + "/prof/user.js", "w").writelines(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items())
+spare = empty_keycodes(); before = focus(); burn = []
 p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); res = "ok"; info = ""
 try:
     end = time.time() + 15
     while focus() in (before, 0, 1) and time.time() < end: time.sleep(.2)
-    time.sleep(6 if app in ("chromium", "firefox") else 2); w = focus()
+    # Typing starts once the same window has had the focus for a while.
+    w, since, quiet = focus(), time.time(), {"chromium": 6, "firefox": 12}.get(app, 2); end = time.time() + 40
+    while time.time() - since < quiet and time.time() < end:
+        time.sleep(.2)
+        if focus() != w: w, since = focus(), time.time()
     if w in (before, 0, 1): res = "test window did not get focus, nothing typed"
     else:
         if load: burn = [subprocess.Popen(["sh", "-c", "while :; do :; done"]) for _ in range(os.cpu_count())]
         t = time.time()
         s = subprocess.Popen([prog, src, "--x11", "--no-enter", "--delay-secs", "0", "--wait-secs", "5", "--hold-secs", "2"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         while s.poll() is None:
-            if focus() != w: res = "focus changed, stopped"; s.kill(); break
+            if focus() != w: res = f"focus changed after {time.time() - t:.1f} s, stopped"; s.kill(); break
             time.sleep(.02)
         o = s.communicate()[0]; info = " ".join(l for l in o.splitlines() if l.startswith("text:"))
         el = time.time() - t - 2; time.sleep(1); wrong = "?"
@@ -64,6 +80,9 @@ try:
                 wrong = f"n={len(got)} wrong={sum(a != b for a, b in zip(text, got)) + abs(len(text) - len(got))}"
         print(f"ms_per_char={el / len(text) * 1000:.1f} {wrong}", end=" ")
 finally:
+    # A self-test that was killed could not empty its keycodes itself.
+    for k in spare - empty_keycodes(): X.XChangeKeyboardMapping(d, k, 1, (UL * 1)(0), 1)
+    X.XSync(d, 0)
     for b in burn: b.kill()
     os.killpg(p.pid, signal.SIGTERM); time.sleep(1); shutil.rmtree(W, ignore_errors=True)
 print(f"app={app} load={load} result={res} | {info}")
