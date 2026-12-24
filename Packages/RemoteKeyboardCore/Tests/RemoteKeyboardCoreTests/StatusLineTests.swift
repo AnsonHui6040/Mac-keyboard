@@ -341,7 +341,7 @@ final class StatusLineTests: XCTestCase {
     func testOtherPlatformsSayComputerInsteadOfMac() {
         let ready = ReceiverStatus(ready: true, appName: nil, focusEpoch: 1)
         let notReady = ReceiverStatus(ready: false, appName: nil, focusEpoch: 1)
-        XCTAssertEqual(StatusLine.text(mode: .remote, link: .connected, receiver: ready, platform: .windows), "電腦")
+        XCTAssertEqual(StatusLine.text(mode: .remote, link: .connected, receiver: ready, platform: .windows), "電腦（無密碼欄保護）")
         XCTAssertEqual(StatusLine.text(mode: .remote, link: .connected, receiver: nil, platform: .linux), "電腦（等待狀態）")
         XCTAssertEqual(StatusLine.text(mode: .remote, link: .connected, receiver: notReady, platform: .windows), "電腦（無法輸入）")
         XCTAssertEqual(StatusLine.text(mode: .remote, link: .connected, receiver: ready, platform: .mac), "Mac")
@@ -352,6 +352,51 @@ final class StatusLineTests: XCTestCase {
         XCTAssertEqual(StatusLine.ackText(.injectFailed, platform: .windows), "電腦輸入失敗")
         XCTAssertEqual(StatusLine.ackText(.injectFailed, platform: .mac), "Mac 輸入失敗")
         XCTAssertNil(StatusLine.ackText(.pong, platform: .windows))
+    }
+
+    // MARK: No password-field protection on Windows and Linux
+
+    func testFocusGuardNoticeOnlyForWindowsAndLinux() {
+        XCTAssertNil(HostPlatform.mac.focusGuardNotice)
+        XCTAssertNil(HostPlatform.mac.focusGuardShortNotice)
+        for platform in [HostPlatform.windows, .linux] {
+            XCTAssertEqual(platform.focusGuardNotice, "沒有密碼欄保護：文字會送到最前面的視窗")
+            XCTAssertEqual(platform.focusGuardShortNotice, "沒有密碼欄保護")
+        }
+    }
+
+    func testNonMacReadyLineSaysThereIsNoPasswordFieldProtection() {
+        for platform in [HostPlatform.windows, .linux] {
+            XCTAssertEqual(
+                StatusLine.text(mode: .remote, link: .connected, receiver: status(app: nil), platform: platform),
+                "電腦（無密碼欄保護）")
+            XCTAssertEqual(
+                StatusLine.text(mode: .remote, link: .connected, receiver: status(app: nil), connectedMs: 120, platform: platform),
+                "電腦（無密碼欄保護） (120 ms)")
+            XCTAssertEqual(
+                StatusLine.text(mode: .remote, link: .connected, receiver: status(app: "Notepad"), platform: platform),
+                "電腦 → Notepad（無密碼欄保護）")
+        }
+        XCTAssertEqual(StatusLine.text(mode: .remote, link: .connected, receiver: status(app: nil), platform: .mac), "Mac")
+    }
+
+    func testNonMacLineThatIsNotReadyDoesNotMentionPasswordFieldProtection() {
+        let untrusted = ReceiverStatus(ready: true, appName: nil, focusEpoch: 1, trusted: false)
+        for platform in [HostPlatform.windows, .linux] {
+            XCTAssertEqual(
+                StatusLine.text(mode: .remote, link: .connected, receiver: status(ready: false, app: nil), platform: platform),
+                "電腦（無法輸入）")
+            XCTAssertEqual(
+                StatusLine.text(mode: .remote, link: .connected, receiver: nil, platform: platform), "電腦（等待狀態）")
+            XCTAssertEqual(
+                StatusLine.text(mode: .remote, link: .connected, receiver: untrusted, platform: platform), "電腦未授權")
+        }
+    }
+
+    func testDisplayOfAReadyWindowsHostStillSaysConnected() {
+        XCTAssertEqual(
+            display(host: host("PC", .windows), hostCount: 1, receiver: status()),
+            StatusLine.Display(text: "已連接", tone: .connected, title: "PC"))
     }
 
     func testPostedNoteOfAnyPlatformCountsAsNoNote() {
