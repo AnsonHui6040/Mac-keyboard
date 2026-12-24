@@ -455,7 +455,7 @@ Expected: 編譯失敗（`OutboundSession` 未定義）。
 
 - [ ] **Step 4: 接到 `KeyboardBLEPeripheral`**
 
-`private var outbound = OutboundSession()`；原 `sender`、`queue` 兩個 stored property 改成轉到 `outbound.sender`、`outbound.queue` 的 computed property（get／set），其餘 27 處用法不動。`startSession()` 改為 `let dropped = outbound.handOver(linkCanSendEvents: handshake?.canSendEvents == true)`，`dropped.count > 0` 時寫 `KeyboardLifecycleLog` 一個只含數量的事件（新增 case `.sessionDropped(unanswered: Int)`）。`endSession()` 先 `handshake = nil` 再呼叫 `startSession()` 的順序不變，所以一定走重置分支。`dropped.draft` 非空時，在 `appear(...)` 設定新 callback 之後呼叫 `onUnconfirmedDraft`。更新 `startSession()` 與 `appear(...)` 的註解。
+`private var outbound = OutboundSession()`；移除原 `sender`、`queue` 兩個 stored property，事件 sender 與 frame 佇列的用法改為直接寫 `outbound.sender`、`outbound.queue`（不用 get／set 的 computed property：每次修改都會複製整個佇列陣列）。`queue.drain` 的 closure 內不得讀寫 `outbound`（獨佔存取）。`pointerSender` 的區域變數 `sender` 是另一個物件，不要改。`startSession()` 改為 `let dropped = outbound.handOver(linkCanSendEvents: handshake?.canSendEvents == true)`，`dropped.count > 0` 時寫 `KeyboardLifecycleLog` 一個只含數量的事件（新增 case `.sessionDropped(unanswered: Int)`）。`endSession()` 先 `handshake = nil` 再呼叫 `startSession()` 的順序不變，所以一定走重置分支。`dropped.draft` 非空時，在 `appear(...)` 設定新 callback 之後呼叫 `onUnconfirmedDraft`。更新 `startSession()` 與 `appear(...)` 的註解。
 
 - [ ] **Step 5: 跑測試確認通過**
 
