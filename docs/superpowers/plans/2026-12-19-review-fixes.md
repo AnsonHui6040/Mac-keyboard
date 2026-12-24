@@ -893,7 +893,7 @@ git commit -m "fix(trackpad): open the channel only when a whole pointer packet 
 - Modify: `docs/superpowers/verification/2026-12-19-review-fixes.md`
 
 **Interfaces:**
-- Produces: `scan_bundle_strings <目錄> <固定字串...>`，掃描目錄內每個 Mach-O（執行檔與 `*.dylib`），`strings -a` 先寫到 `$WORK` 的檔案再 `grep -F`；設定 `SCAN_FOUND`（字串與相對路徑，讀不到的檔案也列入）與 `SCAN_COUNT`（成功掃描的檔案數）。
+- Produces: `scan_bundle_strings <目錄> <固定字串...>`，掃描目錄內每個 Mach-O（不看執行權限），直接對檔案執行 `LC_ALL=C grep -aqF`（0 找到、1 沒有、其他為無法掃描）；設定 `SCAN_FOUND`（字串與相對路徑，讀不到的檔案與列不完的目錄也列入）與 `SCAN_COUNT`（完整掃描的檔案數）。
 - Produces: `DEBUG_ONLY_IPA=(RKMEAS MeasureLaunchConfig AdvertProbeView KeyboardPreviewView ProbingRemoteSink MeasurementRunner)`，掃描整個 `Payload/*.app`（含 `PlugIns`）。`SCAN_FOUND` 非空或 `SCAN_COUNT` 為 0 即 FAIL 12，否則 PASS 12；`validate-mac-app.sh` 第 13 項用同一函式與同樣規則，`DEBUG_ONLY` 不變。
 
 - [ ] **Step 1: 選字串**

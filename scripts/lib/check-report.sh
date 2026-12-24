@@ -81,28 +81,36 @@ count_users_strings() {
   echo "$total"
 }
 
-# scan_bundle_strings <目錄> <固定字串...>：掃描目錄內所有 Mach-O（執行檔與 *.dylib）。
-# 設定 SCAN_FOUND（「字串（相對路徑）」；讀不到的檔案記為「無法掃描（相對路徑）」）與 SCAN_COUNT（成功掃描的檔案數）。
+# scan_bundle_strings <目錄> <固定字串...>：檢查目錄內每個 Mach-O（不看執行權限）是否含有字串。
+# 設定 SCAN_FOUND（「字串（相對路徑）」；讀不到的檔案或列不完的目錄記為「無法掃描（…）」）與 SCAN_COUNT（完整掃描的檔案數）。
 scan_bundle_strings() {
-  local dir="$1" f rel id
+  local dir="$1" f rel id rc
   shift
   SCAN_FOUND=""; SCAN_COUNT=0
+  rm -f "$WORK/scan.list"
+  if ! find "$dir" -type f >"$WORK/scan.list" 2>/dev/null; then
+    SCAN_FOUND=" 無法掃描（$(basename "$dir")）"
+  fi
+  [ -f "$WORK/scan.list" ] || return 0
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     rel="${f#"$dir"/}"
+    rc=2
     if [ -r "$f" ]; then
       macho_ok "$f" || continue
-      # 先寫檔再 grep：pipefail 下 grep -q 提早結束會讓 strings 收到 SIGPIPE，找到也算失敗。
-      if strings -a "$f" >"$WORK/strings.txt" 2>/dev/null; then
-        SCAN_COUNT=$((SCAN_COUNT + 1))
-        for id in "$@"; do
-          if grep -qF -- "$id" "$WORK/strings.txt"; then SCAN_FOUND="${SCAN_FOUND} ${id}（${rel}）"; fi
-        done
-        continue
-      fi
+      for id in "$@"; do
+        # 直接 grep 檔案，不用 pipe：pipefail 下 grep -q 提早結束會令上游收到 SIGPIPE，找到也算失敗。
+        rc=0; LC_ALL=C grep -aqF -- "$id" "$f" 2>/dev/null || rc=$?
+        case "$rc" in
+          0) SCAN_FOUND="${SCAN_FOUND} ${id}（${rel}）" ;;
+          1) ;;
+          *) break ;;
+        esac
+      done
     fi
-    SCAN_FOUND="${SCAN_FOUND} 無法掃描（${rel}）"
-  done < <(find "$dir" -type f \( -perm -u+x -o -name '*.dylib' \) 2>/dev/null)
+    if [ "$rc" -le 1 ]; then SCAN_COUNT=$((SCAN_COUNT + 1))
+    else SCAN_FOUND="${SCAN_FOUND} 無法掃描（${rel}）"; fi
+  done <"$WORK/scan.list"
 }
 
 # check_sha256 <編號> <受檢檔案> <名稱>：檢查 <檔案>.sha256。

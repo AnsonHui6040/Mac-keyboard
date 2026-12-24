@@ -203,7 +203,7 @@ if [ -n "$APP" ]; then
   scan_bundle_strings "$APP" "${DEBUG_ONLY_IPA[@]}"
   if [ -n "$SCAN_FOUND" ]; then record FAIL 12 "DEBUG 專用字串或無法掃描的檔案：$SCAN_FOUND"
   elif [ "$SCAN_COUNT" -eq 0 ]; then record FAIL 12 "沒有可掃描的 Mach-O，無法確認 DEBUG 專用字串"
-  else record PASS 12 "${SCAN_COUNT} 個 Mach-O 的 strings 找不到 DEBUG 專用字串：${DEBUG_ONLY_IPA[*]}"; fi
+  else record PASS 12 "${SCAN_COUNT} 個 Mach-O 找不到 DEBUG 專用字串：${DEBUG_ONLY_IPA[*]}"; fi
 else
   record BLOCKED 12 "找不到唯一的 .app"
 fi
