@@ -28,9 +28,9 @@ jobs:
         with:
           components: clippy
 
-      - name: Install Linux build dependencies (D-Bus headers and pkg-config)
+      - name: Install Linux build dependencies (D-Bus headers and pkg-config) and the X server for its tests
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config xvfb x11-xkb-utils
 
       - name: Build the workspace
         working-directory: receiver
@@ -40,6 +40,25 @@ jobs:
         working-directory: receiver
         run: cargo test --workspace
 
+      - name: Run the X11 injector tests against a virtual X server
+        if: runner.os == 'Linux'
+        working-directory: receiver
+        run: xvfb-run -a cargo test -p rk-inject --test x11 -- --ignored --test-threads=1
+
       - name: Run clippy with warnings as errors
         working-directory: receiver
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Build the Linux injector self-test (for runs on a real desktop)
+        if: runner.os == 'Linux'
+        working-directory: receiver
+        run: cargo build --release -p rk-inject --example linux_selftest
+
+      - name: Keep the self-test for two weeks
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-selftest
+          path: receiver/target/release/examples/linux_selftest
+          retention-days: 14
+          if-no-files-found: error

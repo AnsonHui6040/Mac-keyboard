@@ -1,4 +1,4 @@
-//! Linux injection through the RemoteDesktop portal (WL1 S4, S5, S9).
+//! Linux injection through the RemoteDesktop portal (WL1 S4, S5, S9), or through XTEST on an X11 desktop (`x11`).
 //!
 //! # Threading
 //!
@@ -27,8 +27,10 @@ use crate::{Button, InjectError, Injector};
 use rk_core::timing::{IntervalHistogram, StrokeTracker};
 
 mod ashpd_portal;
+mod x11;
 
 pub use ashpd_portal::AshpdConnector;
+pub use x11::X11Connector;
 
 /// How long a mouse button stays down in a click, and the pause between the clicks of a multi-click.
 const CLICK_HOLD: Duration = Duration::from_millis(15);
@@ -78,6 +80,13 @@ pub trait PortalSession {
     /// doubt: a typed run must never be left behind.
     fn clipboard_taken_over(&self) -> bool;
     fn sleep(&mut self, duration: Duration);
+    /// How long until this session has work of its own to do while no call comes in (zero: now), so the worker wakes for it.
+    /// `None`, for a session with nothing to tidy up, leaves the worker asleep.
+    fn upkeep_in(&self) -> Option<Duration> {
+        None
+    }
+    /// That work. Called once `upkeep_in` has reached zero.
+    fn upkeep(&mut self) {}
 }
 
 pub trait PortalConnector {
@@ -85,6 +94,11 @@ pub trait PortalConnector {
     /// Opens a session. With a restore token and a still valid grant no dialog appears; without one the user sees the
     /// portal's permission dialog and this call returns when they answer.
     fn connect(&mut self, restore_token: Option<&str>, on_closed: Closed) -> Result<Connected<Self::Session>, ConnectError>;
+    /// The fixed word the log may give as the reason of a `ConnectError::Unavailable`. `None`, for a message that is not one
+    /// of a fixed set (the portal's), logs `unavailable`.
+    fn log_word(&self, _message: &str) -> Option<&'static str> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -388,7 +402,10 @@ impl<C: PortalConnector> Engine<C> {
                 self.shared.set_authorization(Authorization::Granted);
             }
             Err(error) => {
-                let reason = if error == ConnectError::Denied { "denied" } else { "unavailable" };
+                let reason = match &error {
+                    ConnectError::Denied => "denied",
+                    ConnectError::Unavailable(message) => self.connector.log_word(message).unwrap_or("unavailable"),
+                };
                 self.emit(&format!("ev=portal_failed reason={reason} elapsed_ms={}", started.elapsed().as_millis()));
                 self.shared.set_authorization(Authorization::Denied);
             }
@@ -576,7 +593,11 @@ impl<C: PortalConnector> Engine<C> {
                 }
                 match segment {
                     Segment::Keys(keys) => {
+                        // On X11 a whole text can be one run, so dropping the injector is noticed between keys too.
                         for sym in keys {
+                            if engine.shared.stop.load(Ordering::SeqCst) {
+                                return Err(InjectError::Failed("stopping".to_string()));
+                            }
                             engine.tap(*sym)?;
                             engine.pause(KEY_GAP);
                         }
@@ -829,7 +850,11 @@ impl<C: PortalConnector> Engine<C> {
 
     /// The time (microseconds on the engine's clock) at which `on_timer` has something to do.
     fn next_wakeup(&self) -> Option<u64> {
-        [self.coalescer.due_at(), self.scroll_finish_at, self.clear_retry_at, self.motion_timing.deadline_us()].into_iter().flatten().min()
+        let upkeep = self.session.as_ref().and_then(|s| s.upkeep_in()).map(|wait| self.now() + wait.as_micros() as u64);
+        [self.coalescer.due_at(), self.scroll_finish_at, self.clear_retry_at, self.motion_timing.deadline_us(), upkeep]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn on_timer(&mut self) {
@@ -843,6 +868,9 @@ impl<C: PortalConnector> Engine<C> {
         }
         if self.clear_retry_at.is_some_and(|due| now >= due) {
             self.retry_clear();
+        }
+        if let Some(session) = self.session.as_mut().filter(|s| s.upkeep_in() == Some(Duration::ZERO)) {
+            session.upkeep();
         }
     }
 }
@@ -937,6 +965,8 @@ pub struct LinuxInjector {
     call_timeout: Duration,
     shutdown_wait: Duration,
     paste_shutdown_wait: Duration,
+    /// X11: no runs through a clipboard, so the time a text needs grows with every character.
+    types_every_character: bool,
 }
 
 impl LinuxInjector {
@@ -944,6 +974,13 @@ impl LinuxInjector {
     /// the portal answers (a permission dialog may be open) `ready()` and `trusted()` are false.
     pub fn start(token_path: PathBuf, options: LinuxOptions) -> Self {
         Self::with_connector(AshpdConnector, token_path, options)
+    }
+
+    /// The same worker over X11. There is nothing to authorize, so no token file is read or written.
+    pub fn start_x11(options: LinuxOptions) -> Self {
+        let mut injector = Self::with_connector(X11Connector, PathBuf::new(), options);
+        injector.types_every_character = true;
+        injector
     }
 
     pub fn with_connector<C>(connector: C, token_path: PathBuf, options: LinuxOptions) -> Self
@@ -971,7 +1008,7 @@ impl LinuxInjector {
         if worker.is_none() {
             shared.set_authorization(Authorization::Denied);
         }
-        Self { commands: Some(commands), shared, worker, call_timeout, shutdown_wait, paste_shutdown_wait }
+        Self { commands: Some(commands), shared, worker, call_timeout, shutdown_wait, paste_shutdown_wait, types_every_character: false }
     }
 
     pub fn authorization(&self) -> Authorization {
@@ -1069,7 +1106,8 @@ impl Drop for LinuxInjector {
 
 impl Injector for LinuxInjector {
     fn text(&mut self, s: &str) -> Result<(), InjectError> {
-        self.call(keysym::text_budget(s, self.call_timeout), |reply| Command::Text(s.to_string(), reply))
+        let budget = if self.types_every_character { keysym::typed_budget } else { keysym::text_budget };
+        self.call(budget(s, self.call_timeout), |reply| Command::Text(s.to_string(), reply))
     }
 
     fn backspace(&mut self) -> Result<(), InjectError> {
@@ -1188,6 +1226,9 @@ mod tests {
         clock: Arc<Mutex<Option<Arc<AtomicU64>>>>,
         /// How long every pointer motion call takes on that clock, in microseconds.
         motion_cost_us: Arc<AtomicU64>,
+        /// When the session wants its upkeep, on that clock; `None` when it wants none.
+        upkeep_at_us: Arc<Mutex<Option<u64>>>,
+        upkeeps: Arc<AtomicU64>,
     }
 
     impl World {
@@ -1202,6 +1243,8 @@ mod tests {
                 on_sleep: Arc::default(),
                 clock: Arc::default(),
                 motion_cost_us: Arc::new(AtomicU64::new(0)),
+                upkeep_at_us: Arc::default(),
+                upkeeps: Arc::default(),
                 flags: Arc::new(Flags {
                     fail_all: AtomicBool::new(false),
                     fail_keys: AtomicBool::new(false),
@@ -1317,6 +1360,15 @@ mod tests {
         }
         fn pointer_axis(&mut self, dx: f64, dy: f64, finish: bool) -> Result<(), InjectError> {
             self.record(Op::Axis(dx, dy, finish))
+        }
+        fn upkeep_in(&self) -> Option<Duration> {
+            let at = (*self.world.upkeep_at_us.lock().unwrap())?;
+            let now = self.world.clock.lock().unwrap().as_ref().map_or(0, |clock| clock.load(Ordering::SeqCst));
+            Some(Duration::from_micros(at.saturating_sub(now)))
+        }
+        fn upkeep(&mut self) {
+            *self.world.upkeep_at_us.lock().unwrap() = None;
+            self.world.upkeeps.fetch_add(1, Ordering::SeqCst);
         }
         fn has_clipboard(&self) -> bool {
             self.clipboard_supported
@@ -1495,6 +1547,61 @@ mod tests {
 
     fn position(ops: &[Op], wanted: &Op) -> usize {
         ops.iter().position(|op| op == wanted).unwrap_or_else(|| panic!("{wanted:?} not in {ops:?}"))
+    }
+
+    #[test]
+    fn upkeep_runs_when_it_is_due_and_not_before() {
+        let mut rig = Rig::granted();
+        let start = rig.now_us.load(Ordering::SeqCst);
+        *rig.world.upkeep_at_us.lock().unwrap() = Some(start + 1_000_000);
+        assert_eq!(rig.engine.next_wakeup(), Some(start + 1_000_000));
+        rig.now_us.store(start + 900_000, Ordering::SeqCst);
+        rig.engine.on_timer();
+        assert_eq!(rig.world.upkeeps.load(Ordering::SeqCst), 0);
+        rig.now_us.store(start + 1_000_000, Ordering::SeqCst);
+        rig.engine.on_timer();
+        assert_eq!(rig.world.upkeeps.load(Ordering::SeqCst), 1);
+        assert_eq!(rig.engine.next_wakeup(), None);
+    }
+
+    #[test]
+    fn a_session_without_upkeep_never_wakes_the_worker() {
+        let mut rig = Rig::granted();
+        rig.engine.text("a").unwrap();
+        assert_eq!(rig.engine.next_wakeup(), None);
+    }
+
+    #[test]
+    fn the_budget_covers_a_character_every_25_ms() {
+        let base = Duration::from_secs(2);
+        let budget = keysym::typed_budget(&"a".repeat(100), base);
+        assert!(budget >= base + Duration::from_millis(2500), "{budget:?}");
+    }
+
+    #[test]
+    fn the_budget_covers_a_long_run_without_ascii() {
+        let base = Duration::from_secs(2);
+        let budget = keysym::typed_budget(&"\u{4e2d}".repeat(443), base);
+        assert!(budget >= base + Duration::from_millis(443 * 25), "{budget:?}");
+    }
+
+    #[test]
+    fn stop_flag_ends_text_between_two_keys_of_one_run() {
+        let mut rig = Rig::granted();
+        let shared = rig.shared.clone();
+        *rig.world.on_sleep.lock().unwrap() = Some(Box::new(move |_| shared.stop.store(true, Ordering::SeqCst)));
+        assert_eq!(rig.engine.text("abc"), Err(InjectError::Failed("stopping".to_string())));
+        assert_eq!(rig.world.ops_without_gaps(), key_taps(0x61));
+    }
+
+    #[test]
+    fn the_portals_own_message_is_not_logged() {
+        let world = World::new();
+        world.set_outcome(Err(ConnectError::Unavailable("no_display".to_string())));
+        let mut rig = Rig::new(FakeConnector::granted(&world), &world, "portal-words");
+        rig.engine.authorize(false);
+        let lines = rig.lines_of("portal_failed");
+        assert!(lines.len() == 1 && lines[0].starts_with("ev=portal_failed reason=unavailable elapsed_ms="), "{lines:?}");
     }
 
     #[test]
