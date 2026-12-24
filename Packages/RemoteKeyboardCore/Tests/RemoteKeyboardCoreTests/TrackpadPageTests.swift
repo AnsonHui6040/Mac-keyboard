@@ -32,6 +32,18 @@ final class TrackpadPageTests: XCTestCase {
         XCTAssertEqual(TrackpadPage.message(for: .denied), "Mac 未允許觸控板控制")
     }
 
+    func testAPacketThatDoesNotFitShowsFailedInsteadOfConnecting() {
+        XCTAssertEqual(
+            TrackpadPage.availability(linkConnected: true, status: status(grant: 1), channel: .closed, packetFits: false), .failed)
+        XCTAssertEqual(
+            TrackpadPage.availability(linkConnected: true, status: status(grant: nil), channel: .closed, packetFits: false), .denied)
+        XCTAssertEqual(
+            TrackpadPage.availability(linkConnected: false, status: status(grant: 1), channel: .closed, packetFits: false), .offline)
+        XCTAssertEqual(
+            TrackpadPage.availability(linkConnected: true, status: nil, channel: .closed, packetFits: false), .connecting,
+            "no status yet")
+    }
+
     func testTwoUnansweredOpensShowTheRetryHint() {
         XCTAssertEqual(TrackpadPage.availability(linkConnected: true, status: status(grant: 1), channel: .timedOut), .failed)
         XCTAssertEqual(TrackpadPage.message(for: .failed), "無法連接觸控板，請按鍵盤再按觸控板重試")

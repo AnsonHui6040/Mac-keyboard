@@ -10,6 +10,13 @@ import Foundation
 public struct PointerPayload: Equatable, Sendable {
     public static let length = 16
 
+    /// The bytes of a sealed `0x03` packet: 1 kind byte + 8 counter (the header), 16 payload, 16 tag. It must fit one
+    /// notification: a truncated packet does not open on the Mac.
+    public static let sealedLength = CounterChannel.headerLength + length + CounterChannel.tagLength
+
+    /// Whether a central that takes this many bytes per notification gets a sealed packet whole.
+    public static func fits(maximumUpdateValueLength: Int) -> Bool { maximumUpdateValueLength >= sealedLength }
+
     public enum Opcode: UInt8, Sendable {
         case move = 0x01
         case scroll = 0x02

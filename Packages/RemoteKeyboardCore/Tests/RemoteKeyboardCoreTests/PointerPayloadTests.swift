@@ -74,6 +74,23 @@ final class PointerPayloadTests: XCTestCase {
         XCTAssertEqual(PointerPayload.decode(Data(click))?.clickCount, 1)
     }
 
+    func testSealedLengthMatchesWhatTheChannelProduces() throws {
+        let set = ChannelSet(
+            pairKey: SymmetricKey(size: .bits256), hostNonce: Data(repeating: 1, count: 16),
+            phoneNonce: Data(repeating: 2, count: 16))
+        let payload = PointerPayload(opcode: .move, buttons: 0, dx: 1, dy: 1, dt: 1, buttonSeq: 0)
+        let packet = try set.sealer(.pointer).seal(payload.encode())
+        XCTAssertEqual(packet.count, PointerPayload.sealedLength)
+        XCTAssertEqual(PointerPayload.sealedLength, 41)
+    }
+
+    func testAPacketFitsOnlyANotificationThatCarriesAllOfIt() {
+        XCTAssertFalse(PointerPayload.fits(maximumUpdateValueLength: 20))
+        XCTAssertFalse(PointerPayload.fits(maximumUpdateValueLength: 40))
+        XCTAssertTrue(PointerPayload.fits(maximumUpdateValueLength: 41))
+        XCTAssertTrue(PointerPayload.fits(maximumUpdateValueLength: 182))
+    }
+
     func testPayloadTravelsThroughTheEncryptedPointerChannel() throws {
         let pairKey = SymmetricKey(data: Data(repeating: 9, count: 32))
         let hostNonce = Data(repeating: 1, count: 16), phoneNonce = Data(repeating: 2, count: 16)

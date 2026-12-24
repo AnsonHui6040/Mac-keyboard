@@ -97,6 +97,8 @@ final class KeyboardBLEPeripheral: NSObject {
     /// How many `pointerOpen` were sent for the current page visit; the second one is the last.
     private var pointerAttempts = 0
     private var pointerOpenTimer: Timer?
+    /// `pointerTooShort` was logged for this connection; `openPointer()` runs at every refresh.
+    private var pointerTooShortNoted = false
 
     // Wi-Fi assist (spec D30). The listener, the probe bookkeeping and which way the packets go belong to one touchpad channel.
     /// The UDP listener and send side; exists from the moment a `pointerOpen` is prepared until the channel ends.
@@ -250,9 +252,16 @@ final class KeyboardBLEPeripheral: NSObject {
             && latestStatus?.pointerGrant != nil
     }
 
+    /// Read each time rather than kept, in case the limit changes on a connection. `true` with no central: the page shows offline then.
+    private var pointerPacketFits: Bool {
+        subscribedCentral.map { PointerPayload.fits(maximumUpdateValueLength: $0.maximumUpdateValueLength) } ?? true
+    }
+
     /// What the page shows for the channel right now.
     var pointerAvailability: TrackpadAvailability {
-        TrackpadPage.availability(linkConnected: machine.state == .connected, status: latestStatus, channel: pointerState)
+        TrackpadPage.availability(
+            linkConnected: machine.state == .connected, status: latestStatus, channel: pointerState,
+            packetFits: pointerPacketFits)
     }
 
     /// Whether `grant` is one this phone may ask to open with now. A refused attempt is repeated only when the Mac announces
@@ -269,8 +278,16 @@ final class KeyboardBLEPeripheral: NSObject {
     /// Asks the Mac to accept pointer packets, with the grant its last status carried. `0x03` packets are sent only after the
     /// Mac answers `posted`. With 「經 Wi-Fi 傳送游標」 on, the request carries the phone's listener port and addresses, so the
     /// Mac can probe (§8.6); it waits for the listener at most `WifiPointerLink.readyTimeout`.
+    /// Nothing is asked while one notification cannot carry a whole pointer packet.
     func openPointer() {
         guard let grant = latestStatus?.pointerGrant, !wifiOpenPending, mayOpenPointer(grant: grant) else { return }
+        guard pointerPacketFits else {
+            if !pointerTooShortNoted, let central = subscribedCentral {
+                pointerTooShortNoted = true
+                KeyboardLifecycleLog.note(.pointerTooShort(maxUpdateValueLength: central.maximumUpdateValueLength))
+            }
+            return
+        }
         // The fast interval is asked for before the open leaves the phone.
         setPointerLatency(open: true)
         let group = UserDefaults(suiteName: AppGroup.identifier)
@@ -1107,6 +1124,7 @@ extension KeyboardBLEPeripheral: @preconcurrency CBPeripheralManagerDelegate {
         latestStatus = nil
         outbound.queue.removeAll()
         subscribedCentral = central
+        pointerTooShortNoted = false
         DiagnosticEvent.centralSubscribed(maxUpdateLength: central.maximumUpdateValueLength).log()
         KeyboardLifecycleLog.note(.subscribed(maxUpdateValueLength: central.maximumUpdateValueLength))
         // Every host connection runs its own handshake with its own nonce; a recorded reply is useless on the next one.

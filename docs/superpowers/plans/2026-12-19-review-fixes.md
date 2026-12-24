@@ -846,12 +846,15 @@ git commit -m "feat(keyboard): keep saying the Chinese engine is unavailable whi
 
 **Files:**
 - Modify: `Packages/RemoteKeyboardCore/Sources/RemoteKeyboardCore/Pointer/PointerPayload.swift`
-- Modify: `iOS/RemoteKeyboardExtension/Bluetooth/KeyboardBLEPeripheral.swift`（`canOpenPointer`）
-- Test: `Packages/RemoteKeyboardCore/Tests/RemoteKeyboardCoreTests/PointerPayloadTests.swift`
+- Modify: `iOS/RemoteKeyboardExtension/Bluetooth/KeyboardBLEPeripheral.swift`（`pointerAvailability`、`openPointer`）
+- Modify: `iOS/RemoteKeyboardExtension/Bluetooth/KeyboardLifecycleLog.swift`（`pointerTooShort`）
+- Modify: `Packages/RemoteKeyboardCore/Sources/RemoteKeyboardCore/Pointer/TrackpadPage.swift`（`availability` 加 `packetFits`）
+- Test: `Packages/RemoteKeyboardCore/Tests/RemoteKeyboardCoreTests/PointerPayloadTests.swift`、`TrackpadPageTests.swift`
 - Modify: `docs/superpowers/verification/2026-12-19-review-fixes.md`
 
 **Interfaces:**
 - Produces: `PointerPayload.sealedLength = 41`（1 類型 + 8 counter + 16 payload + 16 tag）；`static func fits(maximumUpdateValueLength: Int) -> Bool`（`>= sealedLength`）。
+- Produces: `TrackpadPage.availability(linkConnected:status:channel:packetFits: Bool = true)`：`channel == .closed`、有 grant 而 `packetFits == false` 時回 `.failed`；其餘與現在相同。沒有這一步，頁面會一直顯示「正在連接觸控板…」。沿用 `.failed` 的現有文字，不加新文字。
 
 - [ ] **Step 1: 寫失敗測試**
 
@@ -865,7 +868,7 @@ func testSealedLengthMatchesWhatTheChannelProduces() throws {
 }
 ```
 
-- [ ] **Step 2: 跑測試確認失敗**，**Step 3: 實作**，**Step 4: `canOpenPointer` 加 `PointerPayload.fits(maximumUpdateValueLength: subscribedCentral.maximumUpdateValueLength)`**（不符時觸控板頁維持不可用，`KeyboardLifecycleLog` 記一次 `pointerTooShort(length:)`）。
+- [ ] **Step 2: 跑測試確認失敗**，**Step 3: 實作**，**Step 4: 在 `openPointer()` 現有 guard 之後立即檢查 `PointerPayload.fits(maximumUpdateValueLength: subscribedCentral.maximumUpdateValueLength)`**。不符時觸控板頁顯示 `.failed`，不送 `pointerOpen`、不起 Wi-Fi listener、不改連線間隔；`KeyboardLifecycleLog` 每次連線最多記一次 `pointerTooShort(maxUpdateValueLength:)`。長度每次即時讀取：連線後協商到較大長度，下一次刷新或重新進入頁面便可開啟。另測：`packetFits == false` 時 `.closed`＋有 grant 為 `.failed`；沒有 grant 仍為 `.denied`；未連線仍為 `.offline`；沒有 status 仍為 `.connecting`。
 
 - [ ] **Step 5: 跑測試確認通過**
 
