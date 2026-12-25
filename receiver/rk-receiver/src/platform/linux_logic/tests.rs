@@ -1,6 +1,7 @@
 use super::*;
 use crate::i18n::Lang;
 use crate::store::{PhoneBackend, StoreError};
+use rk_inject::InputProblem;
 use crate::ui::{IconState, NoticeKind, PhoneEntry, TrayState, UiCommand};
 use rk_core::identity::{PairedPhone, PhoneIdentity, PhonePlatform};
 use rk_core::secret::PairKey;
@@ -26,9 +27,13 @@ fn state() -> TrayState {
         trackpad: false,
         autostart: false,
         paste_non_ascii: true,
-        needs_authorization: false,
+        input_problem: None,
     }
 }
+
+const GNOME: Desktop = Desktop { backend: InputBackend::Portal, gnome: true };
+const OTHER_WAYLAND: Desktop = Desktop { backend: InputBackend::Portal, gnome: false };
+const XFCE: Desktop = Desktop { backend: InputBackend::X11, gnome: false };
 
 fn no_adapters() -> AdapterChoices {
     AdapterChoices::default()
@@ -232,7 +237,7 @@ fn the_language_comes_from_the_first_locale_variable_that_is_set() {
 
 #[test]
 fn the_menu_has_the_windows_items_and_the_two_linux_ones() {
-    let entries = menu_entries(&state(), Lang::ZhTw, &no_adapters());
+    let entries = menu_entries(&state(), Lang::ZhTw, &no_adapters(), GNOME);
     let all = ids(&entries);
     for wanted in ["rename", "pair", "trackpad", "autostart", "export", "quit", "paste", "reauthorize", "delete:01010101010101010101010101010101"] {
         assert!(all.iter().any(|id| id == wanted), "{wanted} is missing from {all:?}");
@@ -251,7 +256,7 @@ fn checked_items_follow_the_state() {
     s.trackpad = true;
     s.autostart = false;
     s.paste_non_ascii = true;
-    let entries = menu_entries(&s, Lang::En, &no_adapters());
+    let entries = menu_entries(&s, Lang::En, &no_adapters(), GNOME);
     let checked = |id: &str| matches!(find(&entries, id), Some(MenuEntry::Check { checked: true, .. }));
     assert!(checked("trackpad") && checked("paste") && !checked("autostart"));
 }
@@ -259,27 +264,27 @@ fn checked_items_follow_the_state() {
 #[test]
 fn the_status_line_names_the_connected_phone_or_the_state() {
     let mut s = state();
-    assert_eq!(status_label(&s, Lang::ZhTw), "接收中，等待手機連線");
+    assert_eq!(status_label(&s, Lang::ZhTw, GNOME), "接收中，等待手機連線");
     s.pairing_open = true;
-    assert_eq!(status_label(&s, Lang::En), "Pairing: open the pairing screen on the phone");
+    assert_eq!(status_label(&s, Lang::En, GNOME), "Pairing: open the pairing screen on the phone");
     s.connected_phone = Some("我的 iPhone".into());
-    assert_eq!(status_label(&s, Lang::ZhTw), "已連線：我的 iPhone");
+    assert_eq!(status_label(&s, Lang::ZhTw, GNOME), "已連線：我的 iPhone");
 }
 
 #[test]
 fn the_status_line_asks_for_authorization_until_the_computer_allows_typing() {
     let mut s = state();
-    s.needs_authorization = true;
-    assert_eq!(status_label(&s, Lang::ZhTw), "電腦未授權，請選「重新授權」");
+    s.input_problem = Some(InputProblem::NeedsAuthorization);
+    assert_eq!(status_label(&s, Lang::ZhTw, GNOME), "電腦未授權，請選「重新授權」");
     s.connected_phone = Some("我的 iPhone".into());
-    assert_eq!(status_label(&s, Lang::ZhTw), "已連線：我的 iPhone", "a connected phone is the more useful thing to say");
+    assert_eq!(status_label(&s, Lang::ZhTw, GNOME), "已連線：我的 iPhone", "a connected phone is the more useful thing to say");
 }
 
 #[test]
 fn no_phones_shows_a_disabled_note_and_the_host_name_is_on_the_rename_item() {
     let mut s = state();
     s.phones.clear();
-    let entries = menu_entries(&s, Lang::En, &no_adapters());
+    let entries = menu_entries(&s, Lang::En, &no_adapters(), GNOME);
     assert!(!ids(&entries).iter().any(|id| id.starts_with("delete:")));
     assert!(entries.iter().any(|e| matches!(e, MenuEntry::Item { id, label } if id == "rename" && label.starts_with("Linux"))));
 }
@@ -287,10 +292,10 @@ fn no_phones_shows_a_disabled_note_and_the_host_name_is_on_the_rename_item() {
 #[test]
 fn the_controller_submenu_appears_only_with_more_than_one_controller() {
     let one = AdapterChoices { names: vec!["hci1".into()], current: Some("hci1".into()) };
-    assert!(!ids(&menu_entries(&state(), Lang::En, &one)).iter().any(|id| id.starts_with("adapter:")));
-    assert!(!ids(&menu_entries(&state(), Lang::En, &no_adapters())).iter().any(|id| id.starts_with("adapter:")));
+    assert!(!ids(&menu_entries(&state(), Lang::En, &one, GNOME)).iter().any(|id| id.starts_with("adapter:")));
+    assert!(!ids(&menu_entries(&state(), Lang::En, &no_adapters(), GNOME)).iter().any(|id| id.starts_with("adapter:")));
     let two = AdapterChoices { names: vec!["hci0".into(), "hci1".into()], current: Some("hci1".into()) };
-    let entries = menu_entries(&state(), Lang::ZhTw, &two);
+    let entries = menu_entries(&state(), Lang::ZhTw, &two, GNOME);
     assert_eq!(ids(&entries).iter().filter(|id| id.starts_with("adapter:")).count(), 2);
     assert!(matches!(find(&entries, "adapter:hci1"), Some(MenuEntry::Check { checked: true, .. })));
     assert!(matches!(find(&entries, "adapter:hci0"), Some(MenuEntry::Check { checked: false, .. })));
@@ -299,7 +304,7 @@ fn the_controller_submenu_appears_only_with_more_than_one_controller() {
 #[test]
 fn without_a_choice_the_system_default_controller_is_the_checked_one() {
     let two = AdapterChoices { names: vec!["hci1".into(), "hci0".into()], current: None };
-    let entries = menu_entries(&state(), Lang::En, &two);
+    let entries = menu_entries(&state(), Lang::En, &two, GNOME);
     assert!(matches!(find(&entries, "adapter:hci0"), Some(MenuEntry::Check { checked: true, .. })));
 }
 
@@ -332,8 +337,8 @@ fn clicks_become_commands_with_the_state_flipped() {
 #[test]
 fn the_tooltip_shows_a_notice_before_the_state() {
     let s = state();
-    assert_eq!(tooltip_text(&s, Lang::En, None), "Remote Keyboard - Receiving, waiting for a phone");
-    assert_eq!(tooltip_text(&s, Lang::En, Some(NoticeKind::UpdatePhone)), "Remote Keyboard - Please update the iPhone app");
+    assert_eq!(tooltip_text(&s, Lang::En, None, GNOME), "Remote Keyboard - Receiving, waiting for a phone");
+    assert_eq!(tooltip_text(&s, Lang::En, Some(NoticeKind::UpdatePhone), GNOME), "Remote Keyboard - Please update the iPhone app");
 }
 
 #[test]
@@ -586,23 +591,23 @@ fn a_key_store_that_refuses_is_an_error_not_a_quiet_fall_back_to_the_file() {
 #[test]
 fn the_menu_toggles_between_stop_and_start_receiving() {
     let mut s = state();
-    let entries = menu_entries(&s, Lang::ZhTw, &no_adapters());
+    let entries = menu_entries(&s, Lang::ZhTw, &no_adapters(), GNOME);
     assert!(matches!(find(&entries, "receiving"), Some(MenuEntry::Item { label, .. }) if label == "停止接收"));
     assert_eq!(action_for("receiving", &s), Some(Action::Command(UiCommand::SetReceiving(false))));
     s.receiving = false;
-    let entries = menu_entries(&s, Lang::ZhTw, &no_adapters());
+    let entries = menu_entries(&s, Lang::ZhTw, &no_adapters(), GNOME);
     assert!(matches!(find(&entries, "receiving"), Some(MenuEntry::Item { label, .. }) if label == "開始接收"));
     assert_eq!(action_for("receiving", &s), Some(Action::Command(UiCommand::SetReceiving(true))));
-    let english = menu_entries(&s, Lang::En, &no_adapters());
+    let english = menu_entries(&s, Lang::En, &no_adapters(), GNOME);
     assert!(matches!(find(&english, "receiving"), Some(MenuEntry::Item { label, .. }) if label == "Start receiving"));
 }
 
 #[test]
 fn pairing_a_new_phone_is_greyed_out_while_stopped() {
     let mut s = state();
-    assert!(find(&menu_entries(&s, Lang::ZhTw, &no_adapters()), "pair").is_some());
+    assert!(find(&menu_entries(&s, Lang::ZhTw, &no_adapters(), GNOME), "pair").is_some());
     s.receiving = false;
-    let entries = menu_entries(&s, Lang::ZhTw, &no_adapters());
+    let entries = menu_entries(&s, Lang::ZhTw, &no_adapters(), GNOME);
     assert!(find(&entries, "pair").is_none(), "no clickable item");
     assert!(entries.iter().any(|e| matches!(e, MenuEntry::Info { label } if label == "配對新手機")), "the label stays, disabled");
 }
@@ -610,21 +615,21 @@ fn pairing_a_new_phone_is_greyed_out_while_stopped() {
 #[test]
 fn the_status_line_and_the_tooltip_say_stopped() {
     let mut s = state();
-    assert_eq!(status_label(&s, Lang::ZhTw), "接收中，等待手機連線");
+    assert_eq!(status_label(&s, Lang::ZhTw, GNOME), "接收中，等待手機連線");
     s.receiving = false;
-    assert_eq!(status_label(&s, Lang::ZhTw), "已停止接收");
-    assert_eq!(status_label(&s, Lang::En), "Receiving stopped");
-    assert_eq!(tooltip_text(&s, Lang::ZhTw, None), "Remote Keyboard - 已停止接收");
+    assert_eq!(status_label(&s, Lang::ZhTw, GNOME), "已停止接收");
+    assert_eq!(status_label(&s, Lang::En, GNOME), "Receiving stopped");
+    assert_eq!(tooltip_text(&s, Lang::ZhTw, None, GNOME), "Remote Keyboard - 已停止接收");
     // Stopped outranks the other idle lines: nothing is waiting for anything.
-    s.needs_authorization = true;
+    s.input_problem = Some(InputProblem::NeedsAuthorization);
     s.pairing_open = true;
-    assert_eq!(status_label(&s, Lang::ZhTw), "已停止接收");
+    assert_eq!(status_label(&s, Lang::ZhTw, GNOME), "已停止接收");
 }
 
 #[test]
 fn the_menu_shows_the_package_version_above_quit() {
     for lang in [Lang::ZhTw, Lang::En] {
-        let entries = menu_entries(&state(), lang, &no_adapters());
+        let entries = menu_entries(&state(), lang, &no_adapters(), GNOME);
         let quit_at = entries.iter().position(|e| matches!(e, MenuEntry::Item { id, .. } if id == "quit")).expect("quit item");
         let expected = i18n::version_label(lang, env!("CARGO_PKG_VERSION"));
         match &entries[quit_at - 1] {
@@ -635,4 +640,88 @@ fn the_menu_shows_the_package_version_above_quit() {
             other => panic!("expected the version info above quit, got {other:?}"),
         }
     }
+}
+
+// ---------------------------------------------------------------- which way of typing
+
+#[test]
+fn the_session_type_decides_and_wayland_wins() {
+    use InputBackend::{Portal, X11};
+    for (session, wayland, display, want) in [
+        (Some("wayland"), Some("wayland-0"), Some(":0"), Portal),
+        (Some("wayland"), None, Some(":0"), Portal),
+        (Some("x11"), None, Some(":0"), X11),
+        (Some("tty"), Some("wayland-0"), Some(":0"), Portal),
+        (Some("x11"), Some("wayland-0"), Some(":0"), Portal),
+        (None, None, Some(":0"), X11),
+        (None, None, None, Portal),
+    ] {
+        assert_eq!(input_backend(session, wayland, display), want, "{session:?} {wayland:?} {display:?}");
+    }
+}
+
+// ---------------------------------------------------------------- what the tray says about typing
+
+fn with_problem(problem: InputProblem) -> TrayState {
+    TrayState { input_problem: Some(problem), ..state() }
+}
+
+const PROBLEMS: [InputProblem; 2] = [InputProblem::NeedsAuthorization, InputProblem::NoBackend];
+
+#[test]
+fn x11_offers_nothing_that_belongs_to_the_portal() {
+    for s in [state(), with_problem(InputProblem::NeedsAuthorization), with_problem(InputProblem::NoBackend)] {
+        let found = ids(&menu_entries(&s, Lang::En, &no_adapters(), XFCE));
+        assert!(!found.iter().any(|id| id == "reauthorize" || id == "paste"), "{found:?}");
+        assert!(found.iter().any(|id| id == "autostart") && found.iter().any(|id| id == "trackpad"));
+    }
+}
+
+#[test]
+fn x11_says_to_restart_when_it_cannot_type() {
+    assert_eq!(status_label(&state(), Lang::ZhTw, XFCE), "接收中，等待手機連線");
+    for problem in PROBLEMS {
+        assert_eq!(status_label(&with_problem(problem), Lang::ZhTw, XFCE), "無法輸入，請重新啟動接收端");
+        assert_eq!(status_label(&with_problem(problem), Lang::En, XFCE), "Cannot type: restart the receiver");
+    }
+}
+
+#[test]
+fn a_wayland_desktop_without_the_portal_is_unsupported_and_has_nothing_to_authorize() {
+    let s = with_problem(InputProblem::NoBackend);
+    assert_eq!(status_label(&s, Lang::ZhTw, OTHER_WAYLAND), "這個桌面環境不支援打字");
+    assert_eq!(status_label(&s, Lang::En, OTHER_WAYLAND), "Typing is not supported on this desktop");
+    let found = ids(&menu_entries(&s, Lang::En, &no_adapters(), OTHER_WAYLAND));
+    assert!(!found.iter().any(|id| id == "reauthorize"), "{found:?}");
+    assert!(found.iter().any(|id| id == "paste"), "{found:?}");
+}
+
+#[test]
+fn gnome_and_a_refused_portal_stay_as_they_were() {
+    for (s, desktop) in [
+        (with_problem(InputProblem::NoBackend), GNOME),
+        (with_problem(InputProblem::NeedsAuthorization), GNOME),
+        (with_problem(InputProblem::NeedsAuthorization), OTHER_WAYLAND),
+    ] {
+        assert_eq!(status_label(&s, Lang::ZhTw, desktop), "電腦未授權，請選「重新授權」", "{desktop:?}");
+        let found = ids(&menu_entries(&s, Lang::En, &no_adapters(), desktop));
+        assert!(found.iter().any(|id| id == "reauthorize") && found.iter().any(|id| id == "paste"), "{found:?}");
+    }
+}
+
+#[test]
+fn a_connected_or_stopped_receiver_says_so_before_the_problem() {
+    let mut s = with_problem(InputProblem::NoBackend);
+    s.connected_phone = Some("A".into());
+    assert_eq!(status_label(&s, Lang::En, XFCE), "Connected: A");
+    s.connected_phone = None;
+    s.receiving = false;
+    assert_eq!(status_label(&s, Lang::En, XFCE), "Receiving stopped");
+}
+
+#[test]
+fn a_problem_is_said_before_an_open_pairing() {
+    let s = TrayState { pairing_open: true, ..with_problem(InputProblem::NoBackend) };
+    assert_eq!(status_label(&s, Lang::En, XFCE), "Cannot type: restart the receiver");
+    assert_eq!(status_label(&s, Lang::En, OTHER_WAYLAND), "Typing is not supported on this desktop");
 }

@@ -22,7 +22,7 @@ use rk_core::message::{
 use rk_core::pairing::{PhonePairing, PhonePairingOutput};
 use rk_core::pointer::{Opcode, PointerPayload};
 use rk_core::secret::PairKey;
-use rk_inject::{Button, Call, RecordingInjector};
+use rk_inject::{Button, Call, InputProblem, RecordingInjector};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -405,19 +405,32 @@ fn the_paste_option_is_saved_and_handed_to_the_injector() {
 #[test]
 fn the_tray_asks_for_authorization_while_the_injector_is_not_trusted() {
     let mut rig = Rig::new();
-    assert!(!rig.last_tray().needs_authorization);
+    assert_eq!(rig.last_tray().input_problem, None);
     rig.injector.set_ready(false);
     rig.injector.set_trusted(false);
     rig.advance(10);
     let tray = rig.last_tray();
-    assert!(tray.needs_authorization);
+    assert_eq!(tray.input_problem, Some(InputProblem::NeedsAuthorization));
     assert_eq!(tray.icon, IconState::Attention);
     rig.injector.set_ready(true);
     rig.injector.set_trusted(true);
     rig.advance(10);
     let tray = rig.last_tray();
-    assert!(!tray.needs_authorization);
+    assert_eq!(tray.input_problem, None);
     assert_eq!(tray.icon, IconState::Disconnected);
+}
+
+#[test]
+fn a_problem_that_ends_right_after_the_tray_was_told_is_still_picked_up() {
+    let mut rig = Rig::new();
+    rig.injector.set_trusted(false);
+    rig.advance(10);
+    // The injector's own thread gets there between the tray update and the planning of the next wake-up.
+    rig.injector.set_trusted(true);
+    assert!(rig.app.next_wake_ms().is_some(), "the tray still says there is a problem");
+    rig.advance(500);
+    assert_eq!(rig.last_tray().input_problem, None);
+    assert_eq!(rig.app.next_wake_ms(), None);
 }
 
 #[test]
@@ -1993,13 +2006,13 @@ fn a_datagram_gets_the_tray_up_to_date_like_any_other_input() {
     w.rig.injector.set_trusted(false);
     let mv = w.move_packet(16);
     w.udp(wifi_targets()[0], &mv);
-    assert!(w.rig.last_tray().needs_authorization, "the state change was passed on with the datagram's effects");
+    assert!(w.rig.last_tray().input_problem.is_some(), "the state change was passed on with the datagram's effects");
     // The same when there is no connection to look at.
     let mut rig = Rig::new();
     rig.injector.set_trusted(false);
     let effects = rig.app.on_wifi_datagram(SocketAddr::V4(wifi_targets()[0]), &[0; 41]);
     rig.run(effects);
-    assert!(rig.last_tray().needs_authorization);
+    assert!(rig.last_tray().input_problem.is_some());
 }
 
 #[test]
@@ -2380,6 +2393,76 @@ fn on_linux_a_configured_gap_changes_nothing() {
     rig.acks(&mut phone);
     let sent = rig.send_event(&phone, 1, text_kind("abc"));
     assert_eq!(typed(&rig), vec![text_call("abc")]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&sent)]);
+}
+
+/// A Linux receiver over X11: the injector takes one character at a time.
+fn x11_rig() -> (Rig, PhoneHandshake) {
+    let mut rig = Rig::build_full(Level::Info, false, None, HostPlatform::Linux, 0);
+    rig.injector.set_one_character_at_a_time(true);
+    let stored = rig.pair_phone(1);
+    let mut phone = rig.authenticate(&stored.pair_key);
+    rig.acks(&mut phone);
+    (rig, phone)
+}
+
+#[test]
+fn linux_x11_types_one_character_per_turn() {
+    let (mut rig, mut phone) = x11_rig();
+    let sent = rig.send_event(&phone, 1, text_kind("中a"));
+    assert_eq!(typed(&rig), vec![text_call("中")]);
+    assert_eq!(rig.acks(&mut phone), vec![]);
+    assert_eq!(rig.app.next_wake_ms(), Some(1));
+    rig.advance(1);
+    assert_eq!(typed(&rig), vec![text_call("中"), text_call("a")]);
+    assert_eq!(rig.acks(&mut phone), vec![posted(&sent)]);
+}
+
+#[test]
+fn a_probe_is_answered_while_a_long_text_is_typed() {
+    let (mut rig, mut phone) = x11_rig();
+    let text = rig.send_event(&phone, 1, text_kind(&"中".repeat(500)));
+    // Each piece takes the X11 injector about 20 ms.
+    for _ in 0..10 {
+        rig.advance(20);
+    }
+    let probe = rig.send_event(&phone, 2, EventKind::Probe);
+    assert_eq!(rig.acks(&mut phone), vec![Ack { event_id: probe.event_id, result: AckResult::Pong }]);
+    assert_eq!(typed(&rig).len(), 11, "the rest is still waiting");
+    for _ in 0..489 {
+        rig.advance(20);
+    }
+    assert_eq!(rig.acks(&mut phone), vec![posted(&text)]);
+}
+
+#[test]
+fn linux_x11_drops_the_rest_when_the_phone_leaves() {
+    let (mut rig, phone) = x11_rig();
+    let sent = rig.send_event(&phone, 1, text_kind("abc"));
+    rig.send_event(&phone, 2, EventKind::ReturnKey);
+    rig.link_drops(DisconnectReason::Remote);
+    rig.advance(200);
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    assert_eq!(rig.app.next_wake_ms(), None, "no wake-up for typing is left");
+    assert!(rig.log_text().contains("ev=inputs_dropped count=2 why=disconnected"), "{}", rig.log_text());
+
+    // Part of the text is on the screen, so a resend must not type it again.
+    let stored = rig.store.phones().remove(0);
+    let mut phone = rig.authenticate(&stored.pair_key);
+    rig.acks(&mut phone);
+    rig.send_existing_event(&phone, &sent);
+    assert_eq!(typed(&rig), vec![text_call("a")]);
+    assert_eq!(rig.acks(&mut phone), vec![Ack { event_id: sent.event_id, result: AckResult::InjectFailed }]);
+}
+
+#[test]
+fn linux_portal_still_gets_whole_texts() {
+    let mut rig = Rig::build_full(Level::Info, false, None, HostPlatform::Linux, 0);
+    let stored = rig.pair_phone(1);
+    let mut phone = rig.authenticate(&stored.pair_key);
+    rig.acks(&mut phone);
+    let sent = rig.send_event(&phone, 1, text_kind("中a"));
+    assert_eq!(typed(&rig), vec![text_call("中a")]);
     assert_eq!(rig.acks(&mut phone), vec![posted(&sent)]);
 }
 

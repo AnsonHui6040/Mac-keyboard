@@ -655,11 +655,13 @@ impl App {
         }
     }
 
-    /// The pause between two typed characters that the application keeps. Only Windows: the Linux injector has its own
-    /// timing (and may paste), so it must keep getting whole texts whatever the configuration says.
+    /// The pause between two typed characters that the application keeps; zero hands the injector whole texts. Windows
+    /// takes it from the configuration. On Linux it is the injector that says (X11: yes; the portal may paste, so no), and
+    /// the gap is the smallest there is, because that injector has its own timing.
     fn char_gap_ms(&self) -> u64 {
         match self.platform {
             HostPlatform::Windows => u64::from(self.cfg.char_interval_ms(self.platform)),
+            HostPlatform::Linux if self.injector.one_character_at_a_time() => 1,
             _ => 0,
         }
     }
@@ -933,8 +935,8 @@ impl App {
         false
     }
 
-    /// Ends a connection the application let go of without any failure. It leaves the text still waiting alone: whoever
-    /// means that to stop (停止, deleting the phone, quit) drops it, connected or not.
+    /// Ends a connection the application let go of without any failure. On Windows it leaves the text still waiting alone:
+    /// whoever means that to stop (停止, deleting the phone, quit) drops it, connected or not.
     fn release(&mut self, conn: Conn, fx: &mut Vec<Effect>) {
         fx.push(Effect::Link(LinkCommand::Disconnect));
         self.end_connection(&conn, DisconnectReason::Local, fx);
@@ -944,6 +946,10 @@ impl App {
     fn end_connection(&mut self, conn: &Conn, reason: DisconnectReason, fx: &mut Vec<Effect>) {
         if conn.probing.is_some() {
             self.log.info("wifi_probe_stop", Some(conn.id), &[("why", Value::S("disconnect"))]);
+        }
+        // Windows finishes what it was typing; X11 drops it (D32).
+        if self.platform == HostPlatform::Linux {
+            self.drop_pending_inputs("disconnected", None);
         }
         let effects = self.pointer.detach();
         self.apply_pointer(effects, None, fx);
@@ -1195,7 +1201,10 @@ impl App {
         }
         // The injector can change under a phone that is listening, and an authorization that is pending ends by itself: look
         // at it twice a second then. Otherwise (Windows is always trusted) no timer runs while nobody is connected.
-        if authenticated || !self.injector.trusted() {
+        // The tray may have been told of a problem that the injector's thread has solved since: look once more. (`problem()`
+        // would not do as the condition: X11 reports none while its first connect is still under way.)
+        let told_of_a_problem = self.last_tray.as_ref().is_some_and(|tray| tray.input_problem.is_some());
+        if authenticated || told_of_a_problem || !self.injector.trusted() {
             wakes.push(now + STATUS_POLL_MS);
         }
         // A keyring that comes back (the user unlocked it) must show up without anything else happening.
@@ -1231,13 +1240,13 @@ impl App {
 
     fn tray_state(&self) -> TrayState {
         let authenticated = self.conn.as_ref().is_some_and(|c| c.handshake.is_authenticated());
-        let needs_authorization = !self.injector.trusted();
+        let input_problem = self.injector.problem();
         let icon = if authenticated {
             IconState::Connected
         } else if !self.receiving {
             // Stopping is the user's choice, not a fault: no orange.
             IconState::Disconnected
-        } else if self.attention || self.scan_failure.is_some() || needs_authorization || self.keystore_down {
+        } else if self.attention || self.scan_failure.is_some() || input_problem.is_some() || self.keystore_down {
             IconState::Attention
         } else {
             IconState::Disconnected
@@ -1252,7 +1261,7 @@ impl App {
             trackpad: self.cfg.trackpad,
             autostart: self.cfg.autostart,
             paste_non_ascii: self.cfg.paste_non_ascii,
-            needs_authorization,
+            input_problem,
         }
     }
 

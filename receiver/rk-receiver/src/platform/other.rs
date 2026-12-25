@@ -32,6 +32,7 @@ pub fn print_diag() -> String {
         paired_phones: 0,
         state: "not running",
         log_level: "info",
+        input: "none",
     })
 }
 

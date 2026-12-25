@@ -1,5 +1,7 @@
 //! What the application tells the tray and what the tray asks of it.
 
+use rk_inject::InputProblem;
+
 /// Which of the three tray icons shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconState {
@@ -28,8 +30,8 @@ pub struct TrayState {
     pub trackpad: bool,
     pub autostart: bool,
     pub paste_non_ascii: bool,
-    /// The computer has not (yet) allowed this program to type: the tray offers 「重新授權」 (Linux portal).
-    pub needs_authorization: bool,
+    /// Why this program cannot type at the moment (Linux); what the user can do about it depends on the desktop.
+    pub input_problem: Option<InputProblem>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
