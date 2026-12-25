@@ -136,7 +136,7 @@ TBD，要到 Task 2 和 Task 3 完成後才可以由 iPhone 測試。
 
 | 項目 | 結果 |
 |---|---|
-| 相依欄位 | `Depends`：bluez、gnome-keyring、libc6 (>= 2.39)、libdbus-1-3、zenity；GNOME portal 只在 `Recommends`。CI 的 `Check the portal is only recommended` 步驟會檢查 |
+| 相依欄位 | `Depends`：bluez、gnome-keyring、libc6 (>= 2.39)、libdbus-1-3、zenity；GNOME portal 只在 `Recommends`。CI 的 `Check the portal is only recommended` 步驟會檢查。同一次 CI 的 Ubuntu 26.04 映像檔安裝時略過了建議的 GNOME portal，手冊已說明沒有時怎樣安裝 |
 | 測試套件 | CI run 51765846597，commit `b512dce`，sha256 `2037f003cbadf63335259b3a605c78a6d79a97488703d4c30f5a18b14921c0d4` |
 | 安裝 | 2026-12-25 使用者在 MiniPC 用 `sudo apt install` 由 0.2.0-alpha.1 升級到 0.2.1-alpha.1；配對保留（1 部手機） |
 | 啟動後 | `/usr/bin/rk-receiver` 與套件內的檔案相同，記錄為 `ev=input_backend backend=x11`，沒有警告或錯誤 |
@@ -159,13 +159,19 @@ TBD，要到 Task 2 和 Task 3 完成後才可以由 iPhone 測試。
 
 游標（`scripts/linux/x11-pointer.py`，`linux_selftest` 為 commit `ea4f85c`）：在 3840 像素寬的兩個螢幕上由 x=100 移到 x=3740 再返回，3 次的終點和起點都準確。沒有點按和捲動。
 
-測試前後的鍵盤對照表、修飾鍵對照表和 Caps Lock 相同，接收端沒有重新啟動，記錄沒有文字內容。
+測試前後的鍵盤對照表、修飾鍵對照表和 Caps Lock 相同，常駐接收端的行程沒有改變。自我測試是另一個行程，不會寫入接收端的記錄，所以實際使用時「記錄沒有文字內容」要到使用者用 iPhone 測試後才能檢查。
 
 ### 發現：選單開着時文字不會進入視窗
 
 第一次開始測試時（18:14），系統匣的 Remote Keyboard 選單開着。X11 的選單會獨佔鍵盤，443 個字全部送到選單，測試視窗收到 0 個字，但接收端仍然回報成功。關閉選單後重測，全部通過。接收端的設定和配對沒有改變。
 
 這是已知限制：在 X11，實體鍵盤的按鍵同樣會送到開着的選單。手冊已說明。
+
+### 獨立審查
+
+程式和套件沒有必須修正的問題。文件有 1 個必須修正的問題：手冊叫 Xfce 使用者下載 v0.2.1，但那個版本不能在 Xfce 打字；已在手冊和 README 寫明要等下一個版本。其餘建議（其他頁面只適用於 Ubuntu 的句子、iPhone 顯示「電腦未授權」時的處理、本紀錄的用語、測試程式的錯誤處理）已處理。
+
+**發佈前必須做**：提高版本號和更新 `packaging/linux/changelog`。測試套件的版本仍是 0.2.1-alpha.1，與已發佈的版本相同，`apt` 不會用它取代已發佈的版本。
 
 ### 使用者實機驗收（iPhone 連接 MiniPC）
 
@@ -176,5 +182,6 @@ TBD，要到 Task 2 和 Task 3 完成後才可以由 iPhone 測試。
 | 聽寫 | TBD |
 | 觸控板：移動、點按、拖曳、捲動 | TBD |
 | 在終端機打字 | TBD |
+| 接收端記錄沒有文字內容 | TBD |
 | 重新啟動接收端後自動連線 | TBD |
 | 電腦重新開機後自動連線 | TBD |

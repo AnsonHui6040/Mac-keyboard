@@ -4,6 +4,8 @@ The Linux receiver is the receiving program you install on an Ubuntu or Debian c
 
 This chapter covers Ubuntu 26.04 (GNOME) and Debian 13 (Xfce). They type in different ways, and the chapter says where they differ. For a Mac, see [04 Install the Mac Receiver](04-install-mac-receiver.md). For Windows, see [04b Install the Windows receiver](04b-install-windows-receiver.md).
 
+**The v0.2.1 Alpha package supports Ubuntu only.** On Debian 13 (Xfce) that version can pair with the phone but cannot type or move the pointer, so wait for the next version. Everything this chapter says about Xfce applies from the next version on.
+
 ## Requirements
 
 | Item | Requirement |
@@ -14,7 +16,9 @@ This chapter covers Ubuntu 26.04 (GNOME) and Debian 13 (Xfce). They type in diff
 | Permissions | Installing needs `sudo`. Running the receiver does not |
 | Network | The receiver does not need a network while it runs. Text travels over Bluetooth only |
 
-The package also installs these dependencies: `zenity`, `gnome-keyring` and `bluez`, and the recommended packages `xdg-desktop-portal` and `xdg-desktop-portal-gnome`. Ubuntu needs the two recommended packages to type. Xfce does not use them, and `--no-install-recommends` leaves them out.
+The package also installs these dependencies: `zenity`, `gnome-keyring` and `bluez`.
+
+To type, Ubuntu also needs `xdg-desktop-portal` and `xdg-desktop-portal-gnome`. Version 0.2.1 installs them. From the next version on they are recommended packages. Ubuntu's GNOME desktop normally has them already; if not, run `sudo apt install xdg-desktop-portal-gnome`. Xfce does not use them.
 
 ## 1. Download, verify, and install
 
@@ -38,7 +42,7 @@ After installing, `/usr/bin/rk-receiver` is the receiver, `/usr/bin/rk-diag` is 
 
 1. Open the application menu and run Remote Keyboard.
 2. Ubuntu only: the first time, the system opens a window asking whether Remote Keyboard may use Remote Desktop (遠端桌面). Choose Allow.
-3. A Remote Keyboard icon appears at the right end of the top bar.
+3. A Remote Keyboard icon appears at the right end of the top bar (in Xfce, in the panel's system tray).
 
 In Xfce (X11) no such window opens and the menu has no Authorize again, because X11 lets any program of the same user send key presses and move the pointer.
 
@@ -48,7 +52,7 @@ When it works, the first line of the tray menu says "Receiving, waiting for a ph
 
 ## 3. The tray menu
 
-Click the Remote Keyboard icon in the top bar to open the menu. The menu language follows the system language. It shows Chinese when the system uses Chinese and English otherwise. The table gives both.
+Click the Remote Keyboard icon in the top bar or panel to open the menu. The menu language follows the system language. It shows Chinese when the system uses Chinese and English otherwise. The table gives both.
 
 | Item (Chinese) | Item (English) | Description |
 |---|---|---|
@@ -69,7 +73,7 @@ When the receiver needs you to act, it shows one of these messages, in Chinese o
 
 | Message | Shown as | What to do |
 |---|---|---|
-| 無法輸入，請重新啟動接收端 (Cannot type: restart the receiver) | First menu line | Xfce only. Quit the receiver and run it again from the application menu |
+| 無法輸入，請重新啟動接收端 (Cannot type: restart the receiver) | First menu line | Xfce only, and not shown while a phone is connected. Quit the receiver and run it again from the application menu |
 | 這個桌面環境不支援打字 (Typing is not supported on this desktop) | First menu line | Use one of the desktops listed under Requirements |
 | 這支手機需要重新配對 (This phone needs to be paired again) | Tooltip | Pair again on both the phone and the computer |
 | 請更新 iPhone App (Please update the iPhone app) | Tooltip | Update the iPhone app to the same version |
@@ -94,7 +98,7 @@ When the receiver starts and autostart is on but the entry points to a different
 
 With automatic login turned on, no password is typed at start-up, so the GNOME keyring stays locked. The receiver then cannot read the pairing keys, the tray tooltip shows the keyring message, and the iPhone cannot connect. Pick one fix:
 
-- Turn off Automatic Login on the Users page of Settings and type your password at start-up.
+- Turn off Automatic Login on the Users page of Settings (Ubuntu; on Xfce, in the login manager's settings) and type your password at start-up.
 - Use Passwords and Keys (seahorse) to set an empty password on the Login keyring. The keyring then needs no unlocking, but anyone who can use this computer can read what is stored in it.
 
 ## 5. Upgrade and uninstall
@@ -117,7 +121,8 @@ Settings are in `~/.config/remote-keyboard/config.json` and logs are in `~/.loca
 | No typing while a menu is open (Xfce) | An open menu, such as the tray menu, holds the keyboard, so text from the phone goes to the menu and not into the window. Press Esc to close the menu before you type |
 | Scrolling (Xfce) | Scrolling moves in steps, like the notches of a mouse wheel, not continuously |
 | Bluetooth adapter | If the computer has several Bluetooth adapters, choose the one to use under Bluetooth adapter |
-| When it will not connect | The Remote Keyboard keyboard has to be on screen on the iPhone before the receiver connects. First check whether the first status line in the tray menu says Receiving stopped (已停止接收) or Not authorized (電腦未授權) |
+| When it will not connect | The Remote Keyboard keyboard has to be on screen on the iPhone before the receiver connects. First check whether the first status line in the tray menu says Receiving stopped (已停止接收) or, on Ubuntu, Not authorized (電腦未授權) |
+| The iPhone shows 電腦未授權 (Xfce) | Xfce needs no authorization. This means the receiver cannot type, so restart the receiver |
 
 When it works, the status cell of the iPhone keyboard shows this computer's name and Connected (已連接).
 

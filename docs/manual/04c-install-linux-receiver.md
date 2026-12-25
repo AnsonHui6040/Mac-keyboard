@@ -4,6 +4,8 @@ Linux 接收端是安裝在 Ubuntu 或 Debian 電腦上的接收程式。iPhone 
 
 這一章適用於 Ubuntu 26.04（GNOME）與 Debian 13（Xfce）。兩者的輸入方式不同，不同的地方會分開說明。Mac 請看 [04 安裝 Mac Receiver](04-install-mac-receiver.md)，Windows 請看 [04b 安裝 Windows 接收端](04b-install-windows-receiver.md)。
 
+**v0.2.1 Alpha 的安裝檔只支援 Ubuntu。** 在 Debian 13（Xfce）安裝這個版本，手機可以配對，但不能打字，也不能移動游標；請等下一個版本。本章標明 Xfce 的內容從下一個版本開始適用。
+
 ## 需求
 
 | 項目 | 需求 |
@@ -14,7 +16,9 @@ Linux 接收端是安裝在 Ubuntu 或 Debian 電腦上的接收程式。iPhone 
 | 權限 | 安裝時需要 `sudo`，執行接收端不需要 |
 | 網路 | 接收端運作時不需要網路，文字只經藍牙傳送 |
 
-安裝套件會一併安裝下列相依套件：`zenity`、`gnome-keyring`、`bluez`，以及建議套件 `xdg-desktop-portal`、`xdg-desktop-portal-gnome`。Ubuntu 需要這兩個建議套件才能輸入；Xfce 用不到，安裝時加上 `--no-install-recommends` 就不會裝。
+安裝套件會一併安裝下列相依套件：`zenity`、`gnome-keyring`、`bluez`。
+
+輸入文字在 Ubuntu 還需要 `xdg-desktop-portal` 與 `xdg-desktop-portal-gnome`。v0.2.1 會一併安裝；從下一個版本開始改為建議套件，Ubuntu 的 GNOME 桌面通常已經有，沒有時執行 `sudo apt install xdg-desktop-portal-gnome`。Xfce 用不到這兩個套件。
 
 ## 一、下載、驗證並安裝
 
@@ -38,7 +42,7 @@ sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
 
 1. 打開應用程式選單，執行「Remote Keyboard」。
 2. 只有 Ubuntu：第一次執行時，系統跳出視窗，詢問是否允許 Remote Keyboard 使用「遠端桌面」（Remote Desktop）。按「允許」。
-3. 頂端列的右側出現 Remote Keyboard 的圖示。
+3. 頂端列的右側（Xfce 是面板的系統匣）出現 Remote Keyboard 的圖示。
 
 在 Xfce（X11）不會跳出授權視窗，也沒有「重新授權」這個項目，因為 X11 本來就讓同一位使用者執行的任何程式送出按鍵與移動游標。
 
@@ -48,7 +52,7 @@ sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
 
 ## 三、系統匣選單
 
-點頂端列的 Remote Keyboard 圖示，打開選單。選單的文字依系統語言決定，語言是中文時顯示下表的中文，其他語言顯示英文。
+點頂端列或面板上的 Remote Keyboard 圖示，打開選單。選單的文字依系統語言決定，語言是中文時顯示下表的中文，其他語言顯示英文。
 
 | 項目（中文） | 項目（英文） | 說明 |
 |---|---|---|
@@ -69,7 +73,7 @@ sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
 
 | 訊息 | 顯示方式 | 處理 |
 |---|---|---|
-| 無法輸入，請重新啟動接收端 | 選單第一行 | 只在 Xfce 出現。結束接收端，再從應用程式選單執行一次 |
+| 無法輸入，請重新啟動接收端 | 選單第一行 | 只在 Xfce 出現，手機已連線時不會顯示。結束接收端，再從應用程式選單執行一次 |
 | 這個桌面環境不支援打字 | 選單第一行 | 改用本章「需求」列出的桌面環境 |
 | 這支手機需要重新配對 | 提示文字 | 在手機與電腦兩邊重新配對 |
 | 請更新 iPhone App | 提示文字 | 把 iPhone App 更新到同一版 |
@@ -94,7 +98,7 @@ sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
 
 開機時如果使用「自動登入」，不必輸入密碼，GNOME 鑰匙圈就不會解鎖。這時接收端讀不到已配對手機的金鑰，系統匣提示「讀不到已配對手機的金鑰，鑰匙圈可能還沒解鎖」，iPhone 也連不上。解決方式擇一：
 
-- 在「設定」的使用者頁面關閉「自動登入」，開機時輸入密碼。
+- 在「設定」的使用者頁面（Ubuntu；Xfce 則在登入管理員的設定）關閉「自動登入」，開機時輸入密碼。
 - 用「密碼與金鑰」（seahorse）把「登入」鑰匙圈的密碼改成空白。這樣開機就不必解鎖，但能操作這台電腦的人都能讀取鑰匙圈裡的內容。
 
 ## 五、升級與解除安裝
@@ -117,7 +121,8 @@ sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
 | 選單開著時不能輸入（Xfce） | 系統匣選單或其他選單開著時會佔用鍵盤，手機傳來的文字會送到選單，不會進入視窗。先按 Esc 關閉選單再打字 |
 | 捲動（Xfce） | 捲動以滑鼠滾輪的一格為單位，不是連續捲動 |
 | 藍牙卡 | 電腦有多張藍牙卡時，在「藍牙控制器」選擇要用哪一張 |
-| 連不上時 | iPhone 的 Remote Keyboard 鍵盤要在畫面上，接收端才會連線。先看系統匣的第一行狀態是不是「已停止接收」或「電腦未授權」 |
+| 連不上時 | iPhone 的 Remote Keyboard 鍵盤要在畫面上，接收端才會連線。先看系統匣的第一行狀態是不是「已停止接收」；在 Ubuntu 也要看是不是「電腦未授權」 |
+| iPhone 顯示「電腦未授權」（Xfce） | Xfce 不需要授權。這表示接收端無法輸入，重新啟動接收端即可 |
 
 成功時，iPhone 鍵盤的狀態格顯示這台電腦的名稱與「已連接」。
 

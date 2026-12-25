@@ -7,7 +7,7 @@ iPhone 第三方鍵盤 Extension，透過自訂 BLE GATT 將英文、符號、�
 | 項目 | 狀態 |
 |---|---|
 | 最新發佈 | v0.2.1 Alpha 1（2026-12-01）：iPhone 0.2.1 build 6，三個接收端 0.2.1-alpha.1；發佈說明見 `release-notes/v0.2.1-alpha.1.md` |
-| 支援平台 | iOS 18 以上；macOS 15 以上（Apple 晶片）；Windows 11 x64；Ubuntu 26.04 x86_64（GNOME、Wayland） |
+| 支援平台 | iOS 18 以上；macOS 15 以上（Apple 晶片）；Windows 11 x64；Ubuntu 26.04 x86_64（GNOME、Wayland）；main 另支援 Debian 13 x86_64（Xfce、X11，D32），未發佈 |
 | 協定 | v4：一支 iPhone 可配多台主機，一台接收端可配多支手機（[docs/protocol/v4.md](protocol/v4.md)） |
 | 鍵盤 | 英文、符號、手寫（Google ML Kit）、聽寫同步、觸控板頁；中文輸入改用 librime（D31），內建速成、倉頡五代、注音、粵拼、漢語拼音，倉頡與速成收 Big5 加 HKSCS |
 | 接收端 | Mac 啟動即接收（D29）；Windows、Linux 接收端（D28）有 Windows 安裝程式與 Ubuntu .deb；Wi-Fi 輔助觸控板（D30） |

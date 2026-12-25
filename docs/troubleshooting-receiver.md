@@ -88,7 +88,8 @@
 
 ## Linux
 
-- 打字需要桌面入口網站授權：第一次執行會跳出遠端桌面授權視窗，按「允許」。授權記錄在接收端；沒有授權就不能注入按鍵。
+- Ubuntu（GNOME Wayland）打字需要桌面入口網站授權：第一次執行會跳出遠端桌面授權視窗，按「允許」。授權記錄在接收端；沒有授權就不能注入按鍵。
+- Xfce（X11）不需要授權，按鍵經 XTEST 送出。啟動時的 `input_backend` 記錄 `backend=portal` 或 `x11`；X11 也會寫 `portal_open`、`portal_started`、`portal_motion_timing`，名稱沿用，內容是 X11 的時間。選單開著時會獨佔鍵盤，文字會送到選單，而接收端仍然回報成功。
 - 接收端只使用外接藍牙卡 hci1。不要動內建的 hci0，也不要重啟 bluetoothd。
 - 不需要 sudo。
 
