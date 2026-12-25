@@ -7,6 +7,12 @@ import os
 @preconcurrency import MLKitDigitalInkRecognition
 #endif
 
+// Only the Simulator may go without ML Kit. A device build without it would let the user write and never offer a candidate,
+// with no message; it happens when `pod install` was not run after `xcodegen generate`.
+#if !canImport(MLKitDigitalInkRecognition) && !targetEnvironment(simulator)
+#error("ML Kit is not linked: run `LANG=en_US.UTF-8 pod install` after `xcodegen generate`, then build RemoteKeyboard.xcworkspace")
+#endif
+
 // One of the two files that import Google ML Kit (the other is the host app's HandwritingModelDownloader). ML Kit has
 // no arm64 iOS Simulator slice, so the Podfile links it for devices only; without it (`canImport` false) this file
 // compiles to a stub that reports the model as present and recognises nothing.
