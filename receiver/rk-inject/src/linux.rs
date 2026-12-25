@@ -234,7 +234,10 @@ impl Shared {
     }
 
     fn set_authorization(&self, authorization: Authorization) {
-        let _ = self.state.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |state| Some(state & !AUTHORIZATION_BITS | authorization.to_u8()));
+        let mut state = self.state.load(Ordering::SeqCst);
+        while let Err(now) = self.state.compare_exchange(state, state & !AUTHORIZATION_BITS | authorization.to_u8(), Ordering::SeqCst, Ordering::SeqCst) {
+            state = now;
+        }
     }
 
     /// The outcome of a `connect`, stored in one step.
