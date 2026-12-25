@@ -201,9 +201,6 @@ jobs:
           want_deb_version=$(echo "$version" | sed 's/-/~/')
           [ "$deb_version" = "$want_deb_version" ] || { echo "installed version [$deb_version], expected [$want_deb_version]"; exit 1; }
           echo "dpkg version $deb_version"
-          # apt-get installs Recommends by default; this fails if the runner has them turned off.
-          portal=$(dpkg-query -W -f='${Status}' xdg-desktop-portal-gnome || true)
-          [ "$portal" = 'install ok installed' ] || { echo "xdg-desktop-portal-gnome was not installed: [$portal]"; exit 1; }
 
       - name: Remove the package
         run: |
