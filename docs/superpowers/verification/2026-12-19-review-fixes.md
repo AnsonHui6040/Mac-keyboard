@@ -19,6 +19,7 @@
 - Task 10：觸控板開啟前確認可完整送出封包（R8）
 - Task 11：發佈檢查加入 DEBUG 專用字串（審查 §10）
 - 最後驗證：全部 Task 合併後的自動測試與模擬器檢查
+- 補充：2026-12-25 安裝到 iPhone 的版本缺少手寫辨識
 
 ## Task 1：Rust 點擊每包只按放一次（R1）
 
@@ -605,9 +606,9 @@ iPhone 18 Pro Max 與 iPhone SE 3 模擬器。
 
 使用者在 19:22（台北時間）回報手寫頁的候選字列不見了：能寫字，有刪除鍵，沒有候選字，也沒有提示。
 
-當天 02:23 安裝的 Release 版本（commit `54ebc47`）沒有包含 ML Kit。製作前重新執行過 `xcodegen generate`，但之後沒有執行 `pod install`，專案因此失去全部 Pods 設定。`MLKitRecognizer.swift` 和 `HandwritingModelDownloader.swift` 在沒有 ML Kit 時會改用模擬器的替代程式，所以仍然製作成功，沒有任何警告。手寫頁的程式沒有改過；已發佈的 v0.2.1 IPA 包含 ML Kit，不受影響。
+當天 02:23 安裝的 Release 版本（commit `54ebc47`）沒有包含 ML Kit。製作前重新執行過 `xcodegen generate`，但之後沒有執行 `pod install`，專案因此失去全部 Pods 設定。`MLKitRecognizer.swift` 和 `HandwritingModelDownloader.swift` 在沒有 ML Kit 時會改用模擬器的替代程式，所以仍然製作成功，沒有任何警告。手寫頁的程式沒有改過；已發佈的 v0.2.1-alpha.1 IPA 包含 ML Kit，不受影響。
 
-| | 出錯的版本 | 重新製作的版本 | v0.2.1 IPA |
+| | 出錯的版本 | 重新製作的版本 | v0.2.1-alpha.1 IPA |
 |---|---|---|---|
 | 鍵盤執行檔 | 6.1 MB | 40.5 MB | 26.6 MB |
 | `MLKDigitalInkRecognizer` 出現次數（App／鍵盤） | 0／0 | 4／5 | 4／5 |
