@@ -164,6 +164,15 @@ jobs:
           cargo deb -p rk-receiver --output ../dist/
           ls -l ../dist
 
+      - name: Check the portal is only recommended
+        run: |
+          depends=$(dpkg-deb -f dist/*.deb Depends)
+          recommends=$(dpkg-deb -f dist/*.deb Recommends)
+          echo "Depends: $depends"
+          echo "Recommends: $recommends"
+          if echo "$depends" | grep -q 'xdg-desktop-portal'; then echo 'Depends must not name xdg-desktop-portal'; exit 1; fi
+          echo "$recommends" | grep -qw 'xdg-desktop-portal-gnome' || { echo 'Recommends must name xdg-desktop-portal-gnome'; exit 1; }
+
       - name: Lint the package
         run: |
           lintian dist/*.deb | tee lintian.txt || true
@@ -192,6 +201,9 @@ jobs:
           want_deb_version=$(echo "$version" | sed 's/-/~/')
           [ "$deb_version" = "$want_deb_version" ] || { echo "installed version [$deb_version], expected [$want_deb_version]"; exit 1; }
           echo "dpkg version $deb_version"
+          # apt-get installs Recommends by default; this fails if the runner has them turned off.
+          portal=$(dpkg-query -W -f='${Status}' xdg-desktop-portal-gnome || true)
+          [ "$portal" = 'install ok installed' ] || { echo "xdg-desktop-portal-gnome was not installed: [$portal]"; exit 1; }
 
       - name: Remove the package
         run: |
