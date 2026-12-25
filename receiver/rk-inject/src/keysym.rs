@@ -149,6 +149,13 @@ pub fn text_budget(text: &str, base: Duration) -> Duration {
     })
 }
 
+/// The same for a backend that types every character by itself (X11): it binds a keycode and waits for each one, about
+/// 21 ms, and has no clipboard to put a run on.
+pub fn typed_budget(text: &str, base: Duration) -> Duration {
+    const PER_CHARACTER: Duration = Duration::from_millis(30);
+    base + PER_CHARACTER * text.chars().count() as u32
+}
+
 /// What the receiver may log about one injection call: never any content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InjectReport {

@@ -17,3 +17,4 @@ ashpd = { version = "=0.13.13", default-features = false, features = ["tokio", "
 futures-util = "0.3"
 rustix = { version = "1", default-features = false, features = ["std", "fs"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+x11rb = { version = "=0.13.2", features = ["xtest", "xkb"] }
