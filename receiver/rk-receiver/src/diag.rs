@@ -27,6 +27,8 @@ pub struct DiagInfo<'a> {
     pub paired_phones: usize,
     pub state: &'a str,
     pub log_level: &'a str,
+    /// How text and the pointer reach the desktop: `portal`, `x11` or `sendinput`.
+    pub input: &'a str,
 }
 
 /// A one-way short form of something that must not be written out, 12 hex characters of its SHA-256.
@@ -42,7 +44,7 @@ pub fn diag_txt(info: &DiagInfo<'_>) -> String {
     };
     let c = info.config;
     format!(
-        "version: {}\ntarget: {}\nos: {}\n{adapter}\nhost_id: {}\nadapter_configured: {}\npaired_phones: {}\nstate: {}\nlog_level: {}\n\
+        "version: {}\ntarget: {}\nos: {}\n{adapter}\nhost_id: {}\nadapter_configured: {}\npaired_phones: {}\nstate: {}\nlog_level: {}\ninput: {}\n\
          trackpad: {}\nautostart: {}\nchar_gap_ms: {}\npaste_non_ascii: {}\n",
         info.version,
         info.target,
@@ -52,6 +54,7 @@ pub fn diag_txt(info: &DiagInfo<'_>) -> String {
         info.paired_phones,
         info.state,
         info.log_level,
+        info.input,
         c.trackpad,
         c.autostart,
         c.char_gap_ms.map_or_else(|| "default".to_string(), |ms| ms.to_string()),
@@ -101,7 +104,7 @@ mod tests {
     const T0: u64 = 1_794_651_630_123; // 2026-11-14T10:20:30.123Z
 
     fn info<'a>(config: &'a Config, adapter: Option<&'a AdapterInfo>) -> DiagInfo<'a> {
-        DiagInfo { version: "0.2.1-alpha.1", target: "x86_64-pc-windows-msvc", os: "Windows 11 build 26300", adapter, config, paired_phones: 2, state: "waiting", log_level: "info" }
+        DiagInfo { version: "0.2.1-alpha.1", target: "x86_64-pc-windows-msvc", os: "Windows 11 build 26300", adapter, config, paired_phones: 2, state: "waiting", log_level: "info", input: "sendinput" }
     }
 
     #[test]
@@ -114,6 +117,15 @@ mod tests {
         }
         assert!(text.contains("adapter_name_hash: ") && text.contains("adapter_address_hash: "));
         assert!(!text.contains("Intel") && !text.contains("AA:BB") && !text.contains("aabbcc"), "the adapter is only there as hashes");
+    }
+
+    #[test]
+    fn diag_names_the_input_backend() {
+        let config = Config::new([1; 16], HostPlatform::Linux);
+        for input in ["portal", "x11", "sendinput"] {
+            let text = diag_txt(&DiagInfo { input, ..info(&config, None) });
+            assert!(text.contains(&format!("\ninput: {input}\n")), "{text}");
+        }
     }
 
     #[test]

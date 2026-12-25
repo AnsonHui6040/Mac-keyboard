@@ -4,7 +4,7 @@
 use crate::clock::Clock;
 use crate::log::Logger;
 use rk_ble::Value;
-use rk_inject::{Button, InjectError, Injector};
+use rk_inject::{Button, InjectError, InputProblem, Injector};
 use std::sync::Arc;
 
 pub struct LoggingInjector {
@@ -115,6 +115,12 @@ impl Injector for LoggingInjector {
     fn trusted(&self) -> bool {
         self.inner.trusted()
     }
+    fn problem(&self) -> Option<InputProblem> {
+        self.inner.problem()
+    }
+    fn one_character_at_a_time(&self) -> bool {
+        self.inner.one_character_at_a_time()
+    }
     fn path(&self) -> &'static str {
         self.inner.path()
     }
@@ -158,6 +164,51 @@ mod tests {
         rec.set_failing(true);
         assert!(inj.backspace().is_err());
         assert!(sink.lines()[0].contains("op=backspace path=unicode units=1 ms=0 result=err:failed"));
+    }
+
+    #[test]
+    fn what_the_receiver_asks_about_the_backend_comes_through() {
+        struct X11WithoutServer;
+        impl Injector for X11WithoutServer {
+            fn text(&mut self, _: &str) -> Result<(), InjectError> {
+                Err(InjectError::NotReady)
+            }
+            fn backspace(&mut self) -> Result<(), InjectError> {
+                Err(InjectError::NotReady)
+            }
+            fn enter(&mut self) -> Result<(), InjectError> {
+                Err(InjectError::NotReady)
+            }
+            fn pointer_move(&mut self, _: f64, _: f64) -> Result<(), InjectError> {
+                Err(InjectError::NotReady)
+            }
+            fn button(&mut self, _: Button, _: bool) -> Result<(), InjectError> {
+                Err(InjectError::NotReady)
+            }
+            fn click(&mut self, _: Button, _: u8) -> Result<(), InjectError> {
+                Err(InjectError::NotReady)
+            }
+            fn scroll(&mut self, _: f64, _: f64) -> Result<(), InjectError> {
+                Err(InjectError::NotReady)
+            }
+            fn ready(&self) -> bool {
+                false
+            }
+            fn trusted(&self) -> bool {
+                false
+            }
+            fn problem(&self) -> Option<InputProblem> {
+                Some(InputProblem::NoBackend)
+            }
+            fn one_character_at_a_time(&self) -> bool {
+                true
+            }
+        }
+        let clock = Arc::new(FakeClock::new(0));
+        let log = Logger::new(Box::new(MemorySink::new()), clock.clone(), Level::Info);
+        let inj = LoggingInjector::new(Box::new(X11WithoutServer), log, clock);
+        assert_eq!(inj.problem(), Some(InputProblem::NoBackend));
+        assert!(inj.one_character_at_a_time());
     }
 
     #[test]

@@ -23,7 +23,7 @@ use crate::keysym::{
     self, button_code, scroll_axis, InjectPath, InjectReport, MoveCoalescer, Segment, KEY_GAP, MOVE_MAX_HZ,
     PASTE_SETTLE, PASTE_WAIT, SCROLL_IDLE, XK_BACKSPACE, XK_CONTROL_L, XK_LOWER_V, XK_RETURN,
 };
-use crate::{Button, InjectError, Injector};
+use crate::{Button, InjectError, InputProblem, Injector};
 use rk_core::timing::{IntervalHistogram, StrokeTracker};
 
 mod ashpd_portal;
@@ -152,6 +152,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// `Shared::state`: the `Authorization` in the low bits, and what the last `connect` said above them.
+const AUTHORIZATION_BITS: u8 = 0b0011;
+/// The last `connect` failed with `ConnectError::Unavailable`.
+const UNAVAILABLE_BIT: u8 = 0b0100;
+/// A `connect` has returned at least once.
+const CONNECTED_BIT: u8 = 0b1000;
+
 /// State the worker shares with the `LinuxInjector` handle.
 struct Shared {
     state: AtomicU8,
@@ -191,7 +198,22 @@ impl Shared {
     }
 
     fn authorization(&self) -> Authorization {
-        Authorization::from_u8(self.state.load(Ordering::SeqCst))
+        Authorization::from_u8(self.state.load(Ordering::SeqCst) & AUTHORIZATION_BITS)
+    }
+
+    fn problem(&self, types_every_character: bool) -> Option<InputProblem> {
+        // One load: the three facts always belong together.
+        let state = self.state.load(Ordering::SeqCst);
+        if Authorization::from_u8(state & AUTHORIZATION_BITS) == Authorization::Granted {
+            None
+        } else if state & UNAVAILABLE_BIT != 0 {
+            Some(InputProblem::NoBackend)
+        } else if types_every_character && state & CONNECTED_BIT == 0 {
+            // X11 asks nobody, so while the first connect is under way nothing is wrong yet.
+            None
+        } else {
+            Some(InputProblem::NeedsAuthorization)
+        }
     }
 
     fn set_text_path(&self, path: InjectPath) {
@@ -212,7 +234,16 @@ impl Shared {
     }
 
     fn set_authorization(&self, authorization: Authorization) {
-        self.state.store(authorization.to_u8(), Ordering::SeqCst);
+        let mut state = self.state.load(Ordering::SeqCst);
+        while let Err(now) = self.state.compare_exchange(state, state & !AUTHORIZATION_BITS | authorization.to_u8(), Ordering::SeqCst, Ordering::SeqCst) {
+            state = now;
+        }
+    }
+
+    /// The outcome of a `connect`, stored in one step.
+    fn set_connect_result(&self, authorization: Authorization, unavailable: bool) {
+        let unavailable = if unavailable { UNAVAILABLE_BIT } else { 0 };
+        self.state.store(authorization.to_u8() | unavailable | CONNECTED_BIT, Ordering::SeqCst);
     }
 }
 
@@ -399,7 +430,7 @@ impl<C: PortalConnector> Engine<C> {
                     started.elapsed().as_millis()
                 ));
                 self.session = Some(connected.session);
-                self.shared.set_authorization(Authorization::Granted);
+                self.shared.set_connect_result(Authorization::Granted, false);
             }
             Err(error) => {
                 let reason = match &error {
@@ -407,7 +438,7 @@ impl<C: PortalConnector> Engine<C> {
                     ConnectError::Unavailable(message) => self.connector.log_word(message).unwrap_or("unavailable"),
                 };
                 self.emit(&format!("ev=portal_failed reason={reason} elapsed_ms={}", started.elapsed().as_millis()));
-                self.shared.set_authorization(Authorization::Denied);
+                self.shared.set_connect_result(Authorization::Denied, matches!(error, ConnectError::Unavailable(_)));
             }
         }
     }
@@ -1144,6 +1175,14 @@ impl Injector for LinuxInjector {
         self.ready()
     }
 
+    fn problem(&self) -> Option<InputProblem> {
+        self.shared.problem(self.types_every_character)
+    }
+
+    fn one_character_at_a_time(&self) -> bool {
+        self.types_every_character
+    }
+
     fn path(&self) -> &'static str {
         self.shared.text_path_name()
     }
@@ -1602,6 +1641,59 @@ mod tests {
         rig.engine.authorize(false);
         let lines = rig.lines_of("portal_failed");
         assert!(lines.len() == 1 && lines[0].starts_with("ev=portal_failed reason=unavailable elapsed_ms="), "{lines:?}");
+    }
+
+    #[test]
+    fn the_last_connect_decides_what_is_wrong() {
+        for (outcome, want) in [
+            (Ok(()), None),
+            (Err(ConnectError::Denied), Some(InputProblem::NeedsAuthorization)),
+            (Err(ConnectError::Unavailable("no portal".to_string())), Some(InputProblem::NoBackend)),
+        ] {
+            let world = World::new();
+            world.set_outcome(outcome.clone());
+            let injector = LinuxInjector::with_connector(FakeConnector::granted(&world), temp_token_path("problem"), LinuxOptions::default());
+            injector.wait_until_settled(Duration::from_secs(5));
+            assert_eq!(injector.problem(), want, "{outcome:?}");
+            assert!(!injector.one_character_at_a_time(), "the portal takes whole texts");
+        }
+    }
+
+    #[test]
+    fn before_the_first_connect_only_the_portal_waits_for_an_authorization() {
+        for (types_every_character, want) in [(false, Some(InputProblem::NeedsAuthorization)), (true, None)] {
+            let world = World::new();
+            world.flags.block_connect.store(true, Ordering::SeqCst);
+            let mut injector = LinuxInjector::with_connector(FakeConnector::granted(&world), temp_token_path("first"), LinuxOptions::default());
+            injector.types_every_character = types_every_character;
+            assert_eq!(injector.problem(), want);
+            assert_eq!(injector.one_character_at_a_time(), types_every_character);
+            world.flags.block_connect.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// Each log line with what was wrong when it was written.
+    type Seen = Vec<(String, Option<InputProblem>)>;
+
+    /// The log hook runs between the steps of `authorize`, so it sees what another thread could see there.
+    #[test]
+    fn a_connect_that_is_being_taken_over_never_asks_for_an_authorization() {
+        for outcomes in [vec![Ok(())], vec![Err(ConnectError::Unavailable("no_display".to_string())), Ok(())]] {
+            let world = World::new();
+            let shared = Shared::new(false);
+            let seen: Arc<Mutex<Seen>> = Arc::default();
+            let (reader, sink) = (shared.clone(), seen.clone());
+            let log: Log = Arc::new(move |line: &str| lock(&sink).push((line.to_string(), reader.problem(true))));
+            let token = temp_token_path("takeover");
+            let mut engine = Engine::new(FakeConnector::granted(&world), token, shared.clone(), log, Box::new(|| 0), Arc::new(|| {}));
+            for outcome in &outcomes {
+                world.set_outcome(outcome.clone());
+                engine.authorize(true);
+            }
+            assert_eq!(shared.problem(true), None);
+            let seen = lock(&seen);
+            assert!(seen.iter().all(|(_, problem)| *problem != Some(InputProblem::NeedsAuthorization)), "{seen:?}");
+        }
     }
 
     #[test]

@@ -49,6 +49,15 @@ impl InjectError {
     }
 }
 
+/// Why the backend cannot type, so the user is told the right thing to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputProblem {
+    /// The user can allow it (again).
+    NeedsAuthorization,
+    /// There is nothing to allow: the desktop offers no way to type, or it cannot be reached.
+    NoBackend,
+}
+
 /// The input side of a receiver.
 pub trait Injector: Send {
     fn text(&mut self, s: &str) -> Result<(), InjectError>;
@@ -63,6 +72,14 @@ pub trait Injector: Send {
     /// `false` while the user still has to authorize the backend (Linux only).
     fn trusted(&self) -> bool {
         true
+    }
+    /// What keeps the backend from typing, if anything.
+    fn problem(&self) -> Option<InputProblem> {
+        (!self.trusted()).then_some(InputProblem::NeedsAuthorization)
+    }
+    /// The application hands this backend one character at a time, so that it stays responsive during a long text.
+    fn one_character_at_a_time(&self) -> bool {
+        false
     }
     /// How text reaches the target, for the diagnostic log only: `unicode`, `keysym` or `paste`.
     fn path(&self) -> &'static str {
@@ -125,6 +142,7 @@ struct Recorded {
     ready: bool,
     trusted: bool,
     failing: bool,
+    one_character_at_a_time: bool,
 }
 
 /// Remembers every call and can be told to be unready or to fail. Clones share one record, so a test keeps a handle
@@ -143,7 +161,7 @@ impl Default for RecordingInjector {
 impl RecordingInjector {
     /// Ready and trusted, nothing recorded yet.
     pub fn new() -> Self {
-        Self { state: Arc::new(Mutex::new(Recorded { calls: Vec::new(), ready: true, trusted: true, failing: false })) }
+        Self { state: Arc::new(Mutex::new(Recorded { calls: Vec::new(), ready: true, trusted: true, failing: false, one_character_at_a_time: false })) }
     }
 
     fn state(&self) -> MutexGuard<'_, Recorded> {
@@ -161,6 +179,10 @@ impl RecordingInjector {
 
     pub fn set_trusted(&self, trusted: bool) {
         self.state().trusted = trusted;
+    }
+
+    pub fn set_one_character_at_a_time(&self, on: bool) {
+        self.state().one_character_at_a_time = on;
     }
 
     /// While set, every call is recorded and then fails with `InjectError::Failed`.
@@ -206,6 +228,9 @@ impl Injector for RecordingInjector {
     }
     fn trusted(&self) -> bool {
         self.state().trusted
+    }
+    fn one_character_at_a_time(&self) -> bool {
+        self.state().one_character_at_a_time
     }
     fn reauthorize(&mut self) {
         self.state().calls.push(Call::Reauthorize);

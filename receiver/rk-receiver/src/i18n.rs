@@ -38,6 +38,8 @@ pub enum Text {
     StartReceiving,
     StatusPairing,
     StatusNeedsAuthorization,
+    StatusUnsupportedDesktop,
+    StatusCannotType,
     Rename,
     RenamePrompt,
     PairNewPhone,
@@ -59,7 +61,7 @@ pub enum Text {
 }
 
 impl Text {
-    pub const ALL: [Text; 25] = [
+    pub const ALL: [Text; 27] = [
         Text::AppName,
         Text::StatusIdle,
         Text::StatusStopped,
@@ -67,6 +69,8 @@ impl Text {
         Text::StartReceiving,
         Text::StatusPairing,
         Text::StatusNeedsAuthorization,
+        Text::StatusUnsupportedDesktop,
+        Text::StatusCannotType,
         Text::Rename,
         Text::RenamePrompt,
         Text::PairNewPhone,
@@ -104,6 +108,10 @@ pub fn text(lang: Lang, key: Text) -> &'static str {
         (Text::StatusPairing, En) => "Pairing: open the pairing screen on the phone",
         (Text::StatusNeedsAuthorization, ZhTw) => "電腦未授權，請選「重新授權」",
         (Text::StatusNeedsAuthorization, En) => "Not authorized to type: choose Authorize again",
+        (Text::StatusUnsupportedDesktop, ZhTw) => "這個桌面環境不支援打字",
+        (Text::StatusUnsupportedDesktop, En) => "Typing is not supported on this desktop",
+        (Text::StatusCannotType, ZhTw) => "無法輸入，請重新啟動接收端",
+        (Text::StatusCannotType, En) => "Cannot type: restart the receiver",
         (Text::Rename, ZhTw) => "改名…",
         (Text::Rename, En) => "Rename…",
         (Text::RenamePrompt, ZhTw) => "這台電腦在手機上顯示的名稱（最多 32 個位元組）",

@@ -468,6 +468,7 @@ pub fn diag_text(config: &Config, phones: usize, state: &str, log_level: &str) -
         paired_phones: phones,
         state,
         log_level,
+        input: "sendinput",
     })
 }
 

@@ -10,8 +10,8 @@
 //! talks to the Secret Service for the application's synchronous key store.
 
 use super::linux_logic::{
-    action_for, argb_from_rgba, Begin, LoadSlot, autostart_file, data_file, ensure_autostart_points_to, running_exe_path, entered_name, entry_args, export_dir, info_args, lang_from_env, lock_file, menu_entries,
-    portal_token_file, pretty_name, question_args, restart_args, tooltip_text, write_autostart, Action, AdapterChoices, ChainedBackend, FilePhoneBackend, MenuEntry,
+    action_for, argb_from_rgba, Begin, LoadSlot, autostart_file, data_file, ensure_autostart_points_to, running_exe_path, entered_name, entry_args, export_dir, info_args, input_backend, lang_from_env, lock_file, menu_entries,
+    portal_token_file, pretty_name, question_args, restart_args, tooltip_text, write_autostart, Action, AdapterChoices, ChainedBackend, Desktop, FilePhoneBackend, InputBackend, MenuEntry,
 };
 use super::{claim_instance, linux_paths, Instance, InstanceLock, Paths};
 use crate::app::{App, AppDeps};
@@ -303,15 +303,34 @@ fn phone_store(logger: Option<&Logger>) -> CachedPhoneStore<ChainedBackend> {
 
 // ---------------------------------------------------------------- injection
 
-/// The RemoteDesktop portal injector. It restores the saved grant at `$XDG_CONFIG_HOME/remote-keyboard/portal-token` (no
-/// dialog), so `ready()` is false for a moment after start and stays false until the user has answered the portal's dialog.
-/// The tray's 重新授權 and the paste option reach it through `Injector::reauthorize` and `set_paste_non_ascii`.
+/// Which way of typing this session calls for; the environment is the same for as long as the process runs.
+fn session_backend() -> InputBackend {
+    input_backend(env_var("XDG_SESSION_TYPE").as_deref(), env_var("WAYLAND_DISPLAY").as_deref(), env_var("DISPLAY").as_deref())
+}
+
+fn desktop() -> Desktop {
+    Desktop { backend: session_backend(), gnome: env_var("XDG_CURRENT_DESKTOP").is_some_and(|d| d.contains("GNOME")) }
+}
+
+/// The injector for this session: XTEST on an X11 desktop, else the RemoteDesktop portal.
 ///
-/// It works on a thread of its own, and the application calls it from `rk-app`, so the portal never holds up the tray or the
+/// The portal one restores the saved grant at `$XDG_CONFIG_HOME/remote-keyboard/portal-token` (no dialog), so `ready()` is
+/// false for a moment after start and stays false until the user has answered the portal's dialog. The tray's 重新授權 and
+/// the paste option reach it through `Injector::reauthorize` and `set_paste_non_ascii`. X11 has neither and uses no token.
+///
+/// Either works on a thread of its own, and the application calls it from `rk-app`, so typing never holds up the tray or the
 /// BlueZ link.
 pub fn make_injector(config: &Config, token_file: PathBuf, logger: Option<Logger>) -> Box<dyn Injector> {
+    let backend = session_backend();
+    if let Some(logger) = &logger {
+        logger.info("input_backend", None, &[("backend", rk_ble::Value::S(backend.as_str()))]);
+    }
     let log = logger.map(|logger| Arc::new(move |line: &str| logger.stamped_line(line)) as rk_inject::linux::Log);
-    Box::new(LinuxInjector::start(token_file, LinuxOptions { paste_non_ascii: config.paste_non_ascii, log, ..LinuxOptions::default() }))
+    let options = LinuxOptions { paste_non_ascii: config.paste_non_ascii, log, ..LinuxOptions::default() };
+    match backend {
+        InputBackend::Portal => Box::new(LinuxInjector::start(token_file, options)),
+        InputBackend::X11 => Box::new(LinuxInjector::start_x11(options)),
+    }
 }
 
 /// `--inject-selftest`: wait for the portal grant, then after `delay_secs` type the file through the injector the receiver
@@ -362,6 +381,7 @@ fn diag_text(config: &Config, adapter: Option<&AdapterInfo>, phones: usize, stat
         paired_phones: phones,
         state,
         log_level,
+        input: session_backend().as_str(),
     })
 }
 
@@ -394,6 +414,7 @@ struct Shell {
     state: Mutex<TrayState>,
     adapters: Mutex<AdapterChoices>,
     lang: Lang,
+    desktop: Desktop,
     paths: Paths,
     clock: Arc<dyn Clock>,
     log: Logger,
@@ -564,11 +585,11 @@ impl ksni::Tray for RkTray {
     }
 
     fn tool_tip(&self) -> ToolTip {
-        ToolTip { title: tooltip_text(&self.state, self.shell.lang, self.notice), ..Default::default() }
+        ToolTip { title: tooltip_text(&self.state, self.shell.lang, self.notice, self.shell.desktop), ..Default::default() }
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        menu_entries(&self.state, self.shell.lang, &self.adapters).into_iter().map(|entry| to_menu_item(entry, &self.shell)).collect()
+        menu_entries(&self.state, self.shell.lang, &self.adapters, self.shell.desktop).into_iter().map(|entry| to_menu_item(entry, &self.shell)).collect()
     }
 }
 
@@ -650,7 +671,7 @@ pub fn run(cli: &Cli) -> i32 {
         trackpad: config.trackpad,
         autostart: config.autostart,
         paste_non_ascii: config.paste_non_ascii,
-        needs_authorization: false,
+        input_problem: None,
     };
     let configured = cli.adapter.clone().or_else(|| config.adapter.clone());
     let app = App::new(AppDeps {
@@ -699,6 +720,7 @@ pub fn run(cli: &Cli) -> i32 {
         state: Mutex::new(initial.clone()),
         adapters: Mutex::new(AdapterChoices { names: Vec::new(), current: configured }),
         lang,
+        desktop: desktop(),
         paths,
         clock,
         log: logger,

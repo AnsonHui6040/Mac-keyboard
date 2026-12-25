@@ -6,6 +6,7 @@ use crate::i18n::{self, Lang, Text};
 use crate::store::{decode_record, encode_record, upsert, PhoneBackend, StoreError};
 use crate::ui::{NoticeKind, TrayState, UiCommand};
 use rk_core::identity::PairedPhone;
+use rk_inject::InputProblem;
 use std::io::Write;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -219,6 +220,57 @@ pub fn restart_args(args: &[String], adapter: &str) -> Vec<String> {
     kept
 }
 
+// ---------------------------------------------------------------- which way of typing
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputBackend {
+    Portal,
+    X11,
+}
+
+impl InputBackend {
+    /// The fixed word for the log and `diag.txt`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Portal => "portal",
+            Self::X11 => "x11",
+        }
+    }
+}
+
+/// Wayland is looked at first: a Wayland desktop has `DISPLAY` too, and XTEST reaches only some of its programs.
+pub fn input_backend(session_type: Option<&str>, wayland_display: Option<&str>, display: Option<&str>) -> InputBackend {
+    if session_type == Some("wayland") || wayland_display.is_some() {
+        InputBackend::Portal
+    } else if session_type == Some("x11") || display.is_some() {
+        InputBackend::X11
+    } else {
+        InputBackend::Portal
+    }
+}
+
+/// What the tray needs to know about the desktop to say the right thing about typing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Desktop {
+    pub backend: InputBackend,
+    pub gnome: bool,
+}
+
+impl Desktop {
+    /// A Wayland desktop without the portal: there is nothing to authorize. GNOME has it, so there it keeps being asked for.
+    fn unsupported(self, problem: InputProblem) -> bool {
+        self.backend == InputBackend::Portal && !self.gnome && problem == InputProblem::NoBackend
+    }
+
+    fn problem_text(self, problem: InputProblem) -> Text {
+        match self.backend {
+            InputBackend::X11 => Text::StatusCannotType,
+            InputBackend::Portal if self.unsupported(problem) => Text::StatusUnsupportedDesktop,
+            InputBackend::Portal => Text::StatusNeedsAuthorization,
+        }
+    }
+}
+
 // ---------------------------------------------------------------- tray menu
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -251,21 +303,22 @@ impl AdapterChoices {
     }
 }
 
-pub fn status_label(state: &TrayState, lang: Lang) -> String {
+pub fn status_label(state: &TrayState, lang: Lang, desktop: Desktop) -> String {
     match &state.connected_phone {
         Some(phone) => i18n::status_connected(lang, phone),
         None if !state.receiving => i18n::text(lang, Text::StatusStopped).to_string(),
-        None if state.needs_authorization => i18n::text(lang, Text::StatusNeedsAuthorization).to_string(),
-        None if state.pairing_open => i18n::text(lang, Text::StatusPairing).to_string(),
-        None => i18n::text(lang, Text::StatusIdle).to_string(),
+        None => {
+            let idle = if state.pairing_open { Text::StatusPairing } else { Text::StatusIdle };
+            i18n::text(lang, state.input_problem.map_or(idle, |problem| desktop.problem_text(problem))).to_string()
+        }
     }
 }
 
 /// A notice that is still true is shown before the state.
-pub fn tooltip_text(state: &TrayState, lang: Lang, notice: Option<NoticeKind>) -> String {
+pub fn tooltip_text(state: &TrayState, lang: Lang, notice: Option<NoticeKind>, desktop: Desktop) -> String {
     let line = match notice {
         Some(kind) => i18n::notice(lang, kind).to_string(),
-        None => status_label(state, lang),
+        None => status_label(state, lang, desktop),
     };
     format!("{} - {line}", i18n::text(lang, Text::AppName))
 }
@@ -289,7 +342,7 @@ fn adapter_menu(adapters: &AdapterChoices, lang: Lang) -> Option<MenuEntry> {
     Some(MenuEntry::Sub { label: i18n::text(lang, Text::BluetoothAdapter).to_string(), entries })
 }
 
-pub fn menu_entries(state: &TrayState, lang: Lang, adapters: &AdapterChoices) -> Vec<MenuEntry> {
+pub fn menu_entries(state: &TrayState, lang: Lang, adapters: &AdapterChoices, desktop: Desktop) -> Vec<MenuEntry> {
     let text = |key| i18n::text(lang, key);
     let phones: Vec<MenuEntry> = if state.phones.is_empty() {
         vec![MenuEntry::Info { label: text(Text::NoPairedPhones).to_string() }]
@@ -301,7 +354,7 @@ pub fn menu_entries(state: &TrayState, lang: Lang, adapters: &AdapterChoices) ->
             .collect()
     };
     let mut entries = vec![
-        MenuEntry::Info { label: status_label(state, lang) },
+        MenuEntry::Info { label: status_label(state, lang, desktop) },
         item("receiving", text(if state.receiving { Text::StopReceiving } else { Text::StartReceiving })),
         item("rename", &format!("{}　{}", state.host_name, text(Text::Rename))),
         MenuEntry::Separator,
@@ -314,6 +367,13 @@ pub fn menu_entries(state: &TrayState, lang: Lang, adapters: &AdapterChoices) ->
         check("autostart", text(Text::Autostart), state.autostart),
         item("reauthorize", text(Text::Reauthorize)),
     ];
+    // What only means something with the portal is left out where it is not in use.
+    let hidden: &[&str] = match desktop.backend {
+        InputBackend::X11 => &["paste", "reauthorize"],
+        InputBackend::Portal if state.input_problem.is_some_and(|p| desktop.unsupported(p)) => &["reauthorize"],
+        InputBackend::Portal => &[],
+    };
+    entries.retain(|entry| !matches!(entry, MenuEntry::Item { id, .. } | MenuEntry::Check { id, .. } if hidden.contains(&id.as_str())));
     entries.extend(adapter_menu(adapters, lang));
     entries.extend([
         MenuEntry::Separator,
