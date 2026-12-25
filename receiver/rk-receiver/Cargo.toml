@@ -65,7 +65,8 @@ revision = ""
 changelog = "../../packaging/linux/changelog"
 priority = "optional"
 extended-description = "Receives keystrokes from the Remote Keyboard iPhone app over Bluetooth Low Energy and types them on this computer."
-depends = "$auto, zenity, xdg-desktop-portal, xdg-desktop-portal-gnome, gnome-keyring, bluez"
+depends = "$auto, zenity, gnome-keyring, bluez"
+recommends = "xdg-desktop-portal, xdg-desktop-portal-gnome"
 assets = [
   ["target/release/rk-receiver", "usr/bin/", "755"],
   ["target/release/rk-diag", "usr/bin/", "755"],

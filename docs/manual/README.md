@@ -1,6 +1,6 @@
 # Remote Keyboard 使用手冊
 
-這份手冊說明如何在 iPhone 與電腦（Mac、Windows 11 或 Ubuntu 26.04）上安裝、設定並使用 Remote Keyboard v0.2.1 Alpha 版。每一章都按步驟編號，附上畫面截圖，並在章節結尾寫明成功時應該看到什麼。
+這份手冊說明如何在 iPhone 與電腦（Mac、Windows 11、Ubuntu 26.04；v0.2.1 之後的版本另支援 Debian 13 Xfce）上安裝、設定並使用 Remote Keyboard v0.2.1 Alpha 版。每一章都按步驟編號，附上畫面截圖，並在章節結尾寫明成功時應該看到什麼。
 
 想先看一次完整流程，可以看安裝教學影片：[Remote Keyboard 安裝教學](https://youtu.be/dGhEuzRpAEg)。
 
@@ -13,7 +13,7 @@
 | [03 安裝 iPhone App](03-install-iphone-app.md) | 用 SideStore 安裝 Remote Keyboard，加入鍵盤並開啟權限 | 第一次安裝 |
 | [04 安裝 Mac Receiver](04-install-mac-receiver.md) | 在 Mac 安裝接收程式並授權 | 第一次安裝 |
 | [04b 安裝 Windows 接收端](04b-install-windows-receiver.md) | 在 Windows 11 安裝接收程式，處理 SmartScreen 警告，認識系統匣選單 | 第一次安裝，電腦是 Windows 時 |
-| [04c 安裝 Linux 接收端](04c-install-linux-receiver.md) | 在 Ubuntu 26.04 安裝 `.deb`，允許遠端桌面，認識系統匣選單 | 第一次安裝，電腦是 Ubuntu 時 |
+| [04c 安裝 Linux 接收端](04c-install-linux-receiver.md) | 在 Ubuntu 26.04 或 Debian 13（Xfce）安裝 `.deb`，在 Ubuntu 允許遠端桌面，認識系統匣選單 | 第一次安裝，電腦是 Linux 時 |
 | [05 配對](05-pairing.md) | 把 iPhone 與 Mac 配成一組 | 第一次安裝，或需要重新配對時 |
 | [06 使用鍵盤](06-using-the-keyboard.md) | 打字、手寫、速成、狀態提示與密碼的處理 | 每天使用 |
 | [07 觸控板](07-trackpad.md) | 用 iPhone 控制 Mac 的游標 | 每天使用 |
@@ -28,7 +28,7 @@
 | 1 | 01 | 先確認需要的東西與限制 |
 | 2 | 02 | 安裝 SideStore，並完成第一次續簽 |
 | 3 | 03 | 安裝 iPhone App，加入鍵盤 |
-| 4 | 04、04b 或 04c | 依你的電腦安裝接收端：Mac 看 04，Windows 看 04b，Ubuntu 看 04c |
+| 4 | 04、04b 或 04c | 依你的電腦安裝接收端：Mac 看 04，Windows 看 04b，Linux 看 04c |
 | 5 | 05 | 配對 |
 | 6 | 06、07 | 開始使用 |
 | 7 | 08 | 依需要調整設定 |

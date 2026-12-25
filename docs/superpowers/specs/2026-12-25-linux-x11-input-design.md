@@ -121,7 +121,7 @@ iPhone 的訊息不變。診斷資料增加一行，寫明使用 `portal` 或 `x
 
 ### 5.6 安裝套件
 
-`xdg-desktop-portal` 和 `xdg-desktop-portal-gnome` 由必需改為建議安裝（`Recommends`）。`apt` 預設仍會安裝建議套件，所以 Ubuntu 的安裝結果不變；Xfce 使用者可以選擇不安裝 GNOME 的部分。
+`xdg-desktop-portal` 和 `xdg-desktop-portal-gnome` 由必需改為建議安裝（`Recommends`）。`apt` 預設會嘗試安裝建議套件，但相依關係不能滿足時會略過。CI 的 Ubuntu 26.04 映像檔便略過了 GNOME portal（run 51765846597）。`ubuntu-session` 本身需要 portal，所以一般的 Ubuntu 桌面通常已經有；手冊寫明沒有時怎樣安裝。Xfce 使用者可以選擇不安裝 GNOME 的部分。
 
 ### 5.7 安全
 

@@ -164,6 +164,15 @@ jobs:
           cargo deb -p rk-receiver --output ../dist/
           ls -l ../dist
 
+      - name: Check the portal is only recommended
+        run: |
+          depends=$(dpkg-deb -f dist/*.deb Depends)
+          recommends=$(dpkg-deb -f dist/*.deb Recommends)
+          echo "Depends: $depends"
+          echo "Recommends: $recommends"
+          if echo "$depends" | grep -q 'xdg-desktop-portal'; then echo 'Depends must not name xdg-desktop-portal'; exit 1; fi
+          echo "$recommends" | grep -qw 'xdg-desktop-portal-gnome' || { echo 'Recommends must name xdg-desktop-portal-gnome'; exit 1; }
+
       - name: Lint the package
         run: |
           lintian dist/*.deb | tee lintian.txt || true

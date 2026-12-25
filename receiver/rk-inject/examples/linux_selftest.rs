@@ -2,13 +2,14 @@
 //! `--x11`, through XTEST), then presses Enter, then exits.
 //!
 //! ```text
-//! linux_selftest <text-file> [--token <path>] [--delay-secs <n>] [--wait-secs <n>] [--no-paste] [--no-enter] [--hold-secs <n>] [--x11]
+//! linux_selftest <text-file> [--token <path>] [--delay-secs <n>] [--wait-secs <n>] [--no-paste] [--no-enter] [--hold-secs <n>] [--x11] [--move <px>]
 //! ```
 //!
 //! `--token` defaults to `$XDG_CONFIG_HOME/remote-keyboard/portal-token` (`~/.config/...`). With a valid restore token no
 //! dialog appears. If the portal is still waiting for the user after `--wait-secs` (default 20) the program exits with
 //! status 3 without typing anything. `--hold-secs` keeps the session open after typing: the clipboard that was restored
-//! after a paste is served by the session and is gone once it closes. Output carries lengths and results only, never the text.
+//! after a paste is served by the session and is gone once it closes. `--move` types nothing: it moves the pointer that many
+//! pixels to the right at 125 steps a second, waits a second and moves it back. Output carries lengths and results only, never the text.
 
 #[cfg(target_os = "linux")]
 fn main() {
@@ -39,6 +40,7 @@ mod linux {
         enter: bool,
         hold: Duration,
         x11: bool,
+        move_px: Option<u32>,
     }
 
     fn default_token_path() -> PathBuf {
@@ -51,8 +53,8 @@ mod linux {
 
     fn parse() -> Result<Args, String> {
         let mut args = std::env::args().skip(1);
-        let file = PathBuf::from(args.next().ok_or("usage: linux_selftest <text-file> [--token P] [--delay-secs N] [--wait-secs N] [--no-paste] [--no-enter] [--hold-secs N] [--x11]")?);
-        let mut parsed = Args { file, token: default_token_path(), delay: Duration::from_secs(5), wait: Duration::from_secs(20), paste: true, enter: true, hold: Duration::ZERO, x11: false };
+        let file = PathBuf::from(args.next().ok_or("usage: linux_selftest <text-file> [--token P] [--delay-secs N] [--wait-secs N] [--no-paste] [--no-enter] [--hold-secs N] [--x11] [--move PX]")?);
+        let mut parsed = Args { file, token: default_token_path(), delay: Duration::from_secs(5), wait: Duration::from_secs(20), paste: true, enter: true, hold: Duration::ZERO, x11: false, move_px: None };
         while let Some(flag) = args.next() {
             let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
             match flag.as_str() {
@@ -63,6 +65,7 @@ mod linux {
                 "--no-enter" => parsed.enter = false,
                 "--x11" => parsed.x11 = true,
                 "--hold-secs" => parsed.hold = Duration::from_secs(value("--hold-secs")?.parse().map_err(|_| "bad --hold-secs")?),
+                "--move" => parsed.move_px = Some(value("--move")?.parse().map_err(|_| "bad --move")?),
                 other => return Err(format!("unknown argument {other}")),
             }
         }
@@ -74,6 +77,16 @@ mod linux {
             Some(r) => format!("path={:?} units={} portal_calls={} error={}", r.path, r.units, r.portal_calls, r.error_kind.unwrap_or("none")),
             None => "no report".to_string(),
         }
+    }
+
+    /// 8 pixels every 8 ms, as a finger on the phone's trackpad would.
+    fn stroke(injector: &mut LinuxInjector, px: u32, direction: f64) -> bool {
+        let ok = (0..px / 8).all(|_| {
+            std::thread::sleep(Duration::from_millis(8));
+            injector.pointer_move(8.0 * direction, 0.0).is_ok()
+        });
+        std::thread::sleep(Duration::from_secs(1));
+        ok
     }
 
     pub fn run() -> i32 {
@@ -104,6 +117,12 @@ mod linux {
                 eprintln!("the portal did not grant keyboard control; nothing was typed");
                 return 4;
             }
+        }
+        if let Some(px) = args.move_px {
+            std::thread::sleep(args.delay);
+            let (there, back) = (stroke(&mut injector, px, 1.0), stroke(&mut injector, px, -1.0));
+            println!("move: px={px} there={there} back={back}");
+            return i32::from(!(there && back));
         }
         println!("granted; typing {} characters in {} s", text.chars().count(), args.delay.as_secs());
         std::thread::sleep(args.delay);

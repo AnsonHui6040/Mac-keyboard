@@ -4,7 +4,7 @@
 
 The app shows Chinese labels. This manual writes every label, message, button and setting name in English first, with the Chinese exactly as it appears on screen in parentheses after it. Screenshots are the original ones, so they show the Chinese interface.
 
-This manual explains how to install, set up and use Remote Keyboard v0.2.1 Alpha on an iPhone and a computer (a Mac, Windows 11 or Ubuntu 26.04). Every chapter has numbered steps and screenshots, and ends by saying what you should see when it worked.
+This manual explains how to install, set up and use Remote Keyboard v0.2.1 Alpha on an iPhone and a computer (a Mac, Windows 11 or Ubuntu 26.04; versions after v0.2.1 also support Debian 13 with Xfce). Every chapter has numbered steps and screenshots, and ends by saying what you should see when it worked.
 
 To see the whole process once before you start, watch the install tutorial video: [Remote Keyboard install tutorial](https://youtu.be/dGhEuzRpAEg).
 
@@ -17,7 +17,7 @@ To see the whole process once before you start, watch the install tutorial video
 | [03 Install the iPhone app](03-install-iphone-app.md) | Install Remote Keyboard with SideStore, add the keyboard and turn on its permissions | First install |
 | [04 Install the Mac Receiver](04-install-mac-receiver.md) | Install the receiving app on your Mac and grant its permissions | First install |
 | [04b Install the Windows receiver](04b-install-windows-receiver.md) | Install the receiving program on Windows 11, handle the SmartScreen warning, learn the tray menu | First install, when your computer runs Windows |
-| [04c Install the Linux receiver](04c-install-linux-receiver.md) | Install the `.deb` on Ubuntu 26.04, allow Remote Desktop, learn the tray menu | First install, when your computer runs Ubuntu |
+| [04c Install the Linux receiver](04c-install-linux-receiver.md) | Install the `.deb` on Ubuntu 26.04 or Debian 13 (Xfce), allow Remote Desktop on Ubuntu, learn the tray menu | First install, when your computer runs Linux |
 | [05 Pairing](05-pairing.md) | Pair your iPhone with your Mac | First install, or whenever you need to pair again |
 | [06 Using the keyboard](06-using-the-keyboard.md) | Typing, handwriting, Quick (速成), status messages and how passwords are handled | Every day |
 | [07 Trackpad](07-trackpad.md) | Control the Mac's pointer from your iPhone | Every day |
@@ -32,7 +32,7 @@ To see the whole process once before you start, watch the install tutorial video
 | 1 | 01 | Check what you need and the limits |
 | 2 | 02 | Install SideStore and finish the first refresh |
 | 3 | 03 | Install the iPhone app and add the keyboard |
-| 4 | 04, 04b or 04c | Install the receiver for your computer: 04 for a Mac, 04b for Windows, 04c for Ubuntu |
+| 4 | 04, 04b or 04c | Install the receiver for your computer: 04 for a Mac, 04b for Windows, 04c for Linux |
 | 5 | 05 | Pair |
 | 6 | 06, 07 | Start using it |
 | 7 | 08 | Adjust settings as you like |
