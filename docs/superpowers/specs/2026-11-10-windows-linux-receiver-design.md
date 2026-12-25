@@ -24,7 +24,7 @@
 
 非目標：
 
-- Windows 10、其他 Linux 桌面環境（KDE、X11 工作階段）、ARM 版 Windows 與 Linux。能動不代表支援，不測也不寫進手冊。
+- Windows 10、其他 Linux 桌面環境（KDE、Debian 13 Xfce 以外的 X11 工作階段）、ARM 版 Windows 與 Linux。能動不代表支援，不測也不寫進手冊。（2026-12-25 由 D32 修訂：Debian 13、Xfce、X11 改為支援，見 `2026-12-25-linux-x11-input-design.md`。）
 - Windows／Linux 的焦點安全閘（見 §8）。
 - 修飾鍵與快速鍵（隨 D27 延後）。
 - 與舊版協定相容。
@@ -259,6 +259,8 @@ Windows 與 Linux 都不做焦點安全檢查：不判斷焦點是否可編輯�
 
 ### 8.2 Linux
 
+本節只適用於 GNOME Wayland。X11 工作階段不經 portal，改用 XTEST，見 `2026-12-25-linux-x11-input-design.md`（D32）；下面的貼上後備與「重新授權」在 X11 都不出現。
+
 走 `org.freedesktop.portal.RemoteDesktop`（Rust 用 `ashpd`）：
 
 | 動作 | 做法 |
@@ -410,7 +412,7 @@ BLE、注入與系統匣在 CI 上無法測，只能在實機驗收。
 8. Linux 中文後備做成開關，預設值由 spike 決定。
 9. spike 只做到 `helloReply`，沿用 v3，不動現有配對。
 10. 實作順序把協定 v4 與多主機（Swift 端）排在最前面，Windows 其次，Linux 最後；Linux 的 spike 提前到 Windows 實作開始前。
-11. 支援範圍只寫 Windows 11 與 Ubuntu 26.04 GNOME。
+11. 支援範圍只寫 Windows 11 與 Ubuntu 26.04 GNOME。D32 加入 Debian 13 Xfce（X11）。
 12. Rust 分成四個 crate；BLE 不用 btleplug，Windows 用 `windows` crate、Linux 用 `bluer`。
 13. 在兩台測試機上用 rustup 安裝 Rust 工具鏈直接建置；Windows 另需安裝 MSVC Build Tools，安裝前會先徵得使用者同意。
 14. Windows 與 Linux 接收端執行期間持續掃描；Mac 維持「啟動接收工作階段後才掃描」。

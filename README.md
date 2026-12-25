@@ -23,7 +23,7 @@ Remote Keyboard 讓 iPhone 變成 Mac 的藍牙鍵盤。在 iPhone 上切換到 
 | 項目 | 需求 |
 |---|---|
 | iPhone | iOS 18 以上 |
-| 電腦（三選一） | Mac：macOS 15 以上，Apple 晶片。Windows：Windows 11，x64。Linux：Ubuntu 26.04，x86_64，GNOME 桌面，Wayland 工作階段 |
+| 電腦（三選一） | Mac：macOS 15 以上，Apple 晶片。Windows：Windows 11，x64。Linux：Ubuntu 26.04，x86_64，GNOME 桌面，Wayland 工作階段；v0.2.1 之後的版本另支援 Debian 13，x86_64，Xfce 桌面，X11 工作階段 |
 | 連線 | 藍牙（電腦端需要支援 Bluetooth LE）；安裝與續簽 iPhone App 時需要 Wi-Fi |
 | Apple 帳號 | 你自己的免費 Apple 帳號，不需要付費的開發者計畫 |
 | 安裝時 | 一條 USB 線，連接 iPhone 與 Mac 或電腦 |
