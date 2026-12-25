@@ -205,8 +205,9 @@ impl X11Session {
                 Slot::Bind(code) => {
                     let syms = self.syms_of(code)?;
                     let free = syms.iter().all(|s| *s == 0) || self.ours.get(&code).is_some_and(|old| holds(&syms, *old));
-                    // The modifier map is looked at only before binding. A keycode already bound still typing its symbol was
-                    // no modifier then, and a new keymap, which is what moves modifiers, takes the symbol away.
+                    // The modifier map is looked at only before binding. A new keymap takes the symbol away as well, so a held
+                    // keycode is then not used. Accepted: a program that adds a held keycode to the modifier map and leaves
+                    // its symbol (`xmodmap -e 'add mod4 = …'`) is noticed only once the keycode has been given back.
                     if free && !self.modifiers()?.contains(&code) {
                         self.rebind(code, sym)?;
                         self.ours.insert(code, sym);
