@@ -76,10 +76,6 @@ On a first install, read the chapters in order. The whole manual is in English, 
 
 For details, see the [privacy note](docs/distribution/privacy-note.md) and the [risk note](docs/distribution/risk-note.md), both in Traditional Chinese.
 
-## For developers
-
-For how to build, the project status and the release scripts, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-
 ## Legal notice
 
 This software is a test version provided as is, without any express or implied warranty. To the maximum extent permitted by law, the developer is not liable for any damage caused by using or being unable to use this software, including lost data, wrong input, or input into the wrong window. Do not use it where errors cannot be tolerated, such as medical use or financial transactions.

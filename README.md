@@ -76,10 +76,6 @@ Remote Keyboard 讓 iPhone 變成 Mac 的藍牙鍵盤。在 iPhone 上切換到 
 
 詳細內容請見 [隱私說明](docs/distribution/privacy-note.md) 與 [風險說明](docs/distribution/risk-note.md)。
 
-## 開發者
-
-建置方式、專案狀態與發佈腳本請見 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。全新 clone 要先建置 Rime xcframework 才能開啟專案，步驟見 [CLAUDE.md](CLAUDE.md) 的「建置」一節。
-
 ## 法律聲明
 
 本軟體為測試版，依現狀提供，不提供任何明示或默示的保證。在法律允許的最大範圍內，開發者不對因使用或無法使用本軟體造成的任何損害負責，包括資料遺失、輸入錯誤或輸入到錯誤的視窗。請勿用於醫療、金融交易等不容許錯誤的用途。
