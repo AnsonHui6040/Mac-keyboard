@@ -13,6 +13,8 @@ build/
 # 本機工作檔
 .claude/*.local.md
 .claude/settings.local.json
+/CLAUDE.md
+/docs/DEVELOPMENT.md
 
 # SideStore 發佈產物
 release/
