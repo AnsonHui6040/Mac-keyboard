@@ -4,36 +4,36 @@ Linux 接收端是安裝在 Ubuntu 或 Debian 電腦上的接收程式。iPhone 
 
 這一章適用於 Ubuntu 26.04（GNOME）與 Debian 13（Xfce）。兩者的輸入方式不同，不同的地方會分開說明。Mac 請看 [04 安裝 Mac Receiver](04-install-mac-receiver.md)，Windows 請看 [04b 安裝 Windows 接收端](04b-install-windows-receiver.md)。
 
-**v0.2.1 Alpha 的安裝檔只支援 Ubuntu。** 在 Debian 13（Xfce）安裝這個版本，手機可以配對，但不能打字，也不能移動游標；請等下一個版本。本章標明 Xfce 的內容從下一個版本開始適用。
+Debian 13（Xfce）從 v0.2.2 開始支援。v0.2.1 的安裝檔裝在 Debian 13 上，手機可以配對，但不能打字，也不能移動游標，請改裝 v0.2.2。
 
 ## 需求
 
 | 項目 | 需求 |
 |---|---|
 | 作業系統（二選一） | Ubuntu 26.04，x86_64，桌面為 GNOME，工作階段為 Wayland |
-| | Debian 13，x86_64，桌面為 Xfce，工作階段為 X11（v0.2.1 之後的版本） |
+| | Debian 13，x86_64，桌面為 Xfce，工作階段為 X11 |
 | 藍牙 | 電腦有藍牙（支援 Bluetooth LE），而且已開啟 |
 | 權限 | 安裝時需要 `sudo`，執行接收端不需要 |
 | 網路 | 接收端運作時不需要網路，文字只經藍牙傳送 |
 
 安裝套件會一併安裝下列相依套件：`zenity`、`gnome-keyring`、`bluez`。
 
-輸入文字在 Ubuntu 還需要 `xdg-desktop-portal` 與 `xdg-desktop-portal-gnome`。v0.2.1 會一併安裝；從下一個版本開始改為建議套件，Ubuntu 的 GNOME 桌面通常已經有，沒有時執行 `sudo apt install xdg-desktop-portal-gnome`。Xfce 用不到這兩個套件。
+輸入文字在 Ubuntu 還需要 `xdg-desktop-portal` 與 `xdg-desktop-portal-gnome`。從 v0.2.2 開始，這兩個是建議套件，沒有它們也能安裝；Ubuntu 的 GNOME 桌面通常已經有，沒有時執行 `sudo apt install xdg-desktop-portal-gnome`。Xfce 用不到這兩個套件。
 
 ## 一、下載、驗證並安裝
 
-1. 從 GitHub Release 取得 `remote-keyboard_0.2.1.alpha.1_amd64.deb`，以及同一頁的 `SHA256SUMS.txt`。
+1. 從 GitHub Release 取得 `remote-keyboard_0.2.2.alpha.1_amd64.deb`，以及同一頁的 `SHA256SUMS.txt`。
 2. 打開「終端機」，執行下面的指令，把檔案路徑換成你的 `.deb` 位置。
 
 ```bash
-sha256sum remote-keyboard_0.2.1.alpha.1_amd64.deb
+sha256sum remote-keyboard_0.2.2.alpha.1_amd64.deb
 ```
 
 3. 比對輸出的值與 `SHA256SUMS.txt` 裡該檔案的值，兩者必須完全相同。值不同時請重新下載，不要安裝。
 4. 在 `.deb` 所在的資料夾執行：
 
 ```bash
-sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
+sudo apt install ./remote-keyboard_0.2.2.alpha.1_amd64.deb
 ```
 
 安裝後，`/usr/bin/rk-receiver` 是接收端，`/usr/bin/rk-diag` 是診斷工具，應用程式選單多了一個「Remote Keyboard」項目。

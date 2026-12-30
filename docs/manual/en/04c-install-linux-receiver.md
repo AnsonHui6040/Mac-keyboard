@@ -4,36 +4,36 @@ The Linux receiver is the receiving program you install on an Ubuntu or Debian c
 
 This chapter covers Ubuntu 26.04 (GNOME) and Debian 13 (Xfce). They type in different ways, and the chapter says where they differ. For a Mac, see [04 Install the Mac Receiver](04-install-mac-receiver.md). For Windows, see [04b Install the Windows receiver](04b-install-windows-receiver.md).
 
-**The v0.2.1 Alpha package supports Ubuntu only.** On Debian 13 (Xfce) that version can pair with the phone but cannot type or move the pointer, so wait for the next version. Everything this chapter says about Xfce applies from the next version on.
+Debian 13 (Xfce) is supported from v0.2.2. The v0.2.1 package installed on Debian 13 can pair with the phone but cannot type or move the pointer, so install v0.2.2 instead.
 
 ## Requirements
 
 | Item | Requirement |
 |---|---|
 | Operating system (one of) | Ubuntu 26.04, x86_64, GNOME desktop, Wayland session |
-| | Debian 13, x86_64, Xfce desktop, X11 session (versions after v0.2.1) |
+| | Debian 13, x86_64, Xfce desktop, X11 session |
 | Bluetooth | The computer has Bluetooth (Bluetooth LE support) and it is turned on |
 | Permissions | Installing needs `sudo`. Running the receiver does not |
 | Network | The receiver does not need a network while it runs. Text travels over Bluetooth only |
 
 The package also installs these dependencies: `zenity`, `gnome-keyring` and `bluez`.
 
-To type, Ubuntu also needs `xdg-desktop-portal` and `xdg-desktop-portal-gnome`. Version 0.2.1 installs them. From the next version on they are recommended packages. Ubuntu's GNOME desktop normally has them already; if not, run `sudo apt install xdg-desktop-portal-gnome`. Xfce does not use them.
+To type, Ubuntu also needs `xdg-desktop-portal` and `xdg-desktop-portal-gnome`. From v0.2.2 they are recommended packages, so the package installs without them. Ubuntu's GNOME desktop normally has them already; if not, run `sudo apt install xdg-desktop-portal-gnome`. Xfce does not use them.
 
 ## 1. Download, verify, and install
 
-1. From the GitHub Release, get `remote-keyboard_0.2.1.alpha.1_amd64.deb` and `SHA256SUMS.txt` from the same page.
+1. From the GitHub Release, get `remote-keyboard_0.2.2.alpha.1_amd64.deb` and `SHA256SUMS.txt` from the same page.
 2. Open Terminal and run the command below. Replace the file path with the location of your `.deb`.
 
 ```bash
-sha256sum remote-keyboard_0.2.1.alpha.1_amd64.deb
+sha256sum remote-keyboard_0.2.2.alpha.1_amd64.deb
 ```
 
 3. Compare the output with the value for that file in `SHA256SUMS.txt`. The two must be exactly the same. If they differ, download the file again and do not install.
 4. In the folder that holds the `.deb`, run:
 
 ```bash
-sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
+sudo apt install ./remote-keyboard_0.2.2.alpha.1_amd64.deb
 ```
 
 After installing, `/usr/bin/rk-receiver` is the receiver, `/usr/bin/rk-diag` is the diagnostics tool, and the application menu has a new Remote Keyboard entry.
