@@ -11,17 +11,17 @@ This chapter is for Windows computers only. For a Mac, see [04 Install the Mac R
 | Operating system | Windows 11, x64 |
 | Bluetooth | The computer has Bluetooth (Bluetooth LE support) and it is turned on |
 | Permissions | A standard user account is enough. Installing does not need an administrator |
-| Network | The receiver does not need a network while it runs. Text travels over Bluetooth only |
+| Network | The receiver also works without a network. Text travels over Bluetooth only. While the pairing window is open, after you choose Pair a new device, the receiver looks for a Mac on the local network, see the [privacy note](../../distribution/privacy-note.md) (in Chinese) |
 
 This version has no digital signature, so Windows shows a SmartScreen warning the first time you run it, and you need to allow it by hand.
 
 ## 1. Download, verify, and install
 
-1. From the GitHub Release, get the installer `RemoteKeyboard-Setup-0.2.1-alpha.1.exe` and `SHA256SUMS.txt` from the same page.
+1. From the GitHub Release, get the installer `RemoteKeyboard-Setup-0.3.0-alpha.1.exe` and `SHA256SUMS.txt` from the same page.
 2. Open PowerShell and run the command below. Replace the file path with the location of your installer.
 
 ```powershell
-Get-FileHash .\RemoteKeyboard-Setup-0.2.1-alpha.1.exe -Algorithm SHA256
+Get-FileHash .\RemoteKeyboard-Setup-0.3.0-alpha.1.exe -Algorithm SHA256
 ```
 
 3. Compare the hash in the output with the value for that file in `SHA256SUMS.txt`. The two must be exactly the same. If they differ, download the file again and do not install.
@@ -53,11 +53,11 @@ Click the Remote Keyboard icon in the tray to open the menu. The menu language f
 
 | Item (Chinese) | Item (English) | Description |
 |---|---|---|
-| First line (status): 接收中，等待手機連線; 已連線：phone name; 配對中，請在手機上開啟配對畫面; 已停止接收 | Receiving, waiting for a phone; Connected: phone name; Pairing: open the pairing screen on the phone; Receiving stopped | The current state. You cannot click this line |
+| First line (status): 接收中，等待手機連線; 已連線：phone name; 配對中，請在手機或 Mac 上開啟配對畫面; 已停止接收 | Receiving, waiting for a phone; Connected: phone name; Pairing: open the pairing screen on the phone or Mac; Receiving stopped | The current state. You cannot click this line |
 | 停止接收, 開始接收 | Stop receiving, Start receiving | Stop receiving ends the current connection and stops scanning, until you choose Start receiving or restart the receiver. The stopped state is not saved, so every start receives |
 | 電腦名稱　改名… | Computer name　Rename… | This line starts with the current computer name, which is "Windows" by default. Clicking it opens an input box to change the name this computer shows on the phone, 32 bytes at most. After renaming, a paired iPhone has to pair again to show the new name |
-| 配對新手機 | Pair a new phone | Starts pairing, see [05 Pairing](05-pairing.md). You cannot click it while receiving is stopped |
-| 已配對的手機 | Paired phones | Lists the paired phones. Pick a phone, then click Delete (刪除) to remove its pairing. With no phone, the list shows 尚未配對任何手機 (No phone paired yet). You can pair up to 8 |
+| 配對新裝置 | Pair a new device | Starts pairing, see [05 Pairing](05-pairing.md). You cannot click it while receiving is stopped |
+| 已配對的裝置 | Paired devices | Lists the paired phones. Pick a phone, then click Delete (刪除) to remove its pairing. With no phone, the list shows 尚未配對任何裝置 (No device paired yet). You can pair up to 8 |
 | 允許觸控板控制 | Allow trackpad control | When checked, the iPhone can control the pointer, see [07 Trackpad](07-trackpad.md) |
 | 開機自動啟動 | Start at sign-in | When checked, the receiver starts after you sign in to Windows |
 | 匯出診斷資料 | Export diagnostics | Writes a zip file of diagnostics to the desktop. For its contents see [Receiver troubleshooting](../../troubleshooting-receiver.md) (in Chinese) |
@@ -69,8 +69,8 @@ When the receiver needs you to act, it shows one of these messages, in Chinese o
 |---|---|---|
 | 這支手機需要重新配對 (This phone needs to be paired again) | Tooltip | Pair again on both the phone and the computer |
 | 請更新 iPhone App (Please update the iPhone app) | Tooltip | Update the iPhone app to the same version |
-| 配對失敗，請再試一次 (Pairing failed, please try again) | Window | Choose Pair a new phone again |
-| 已配對 8 支手機，請先刪除一支 (Eight phones are paired already, delete one first) | Window | Delete a phone you no longer use from Paired phones |
+| 配對失敗，請再試一次 (Pairing failed, please try again) | Window | Choose Pair a new device again |
+| 已配對 8 部裝置，請先刪除一部 (Eight devices are paired already, delete one first) | Window | Delete a phone you no longer use from Paired devices |
 | 無法儲存配對資料 (Could not store the pairing) | Window | Pair again. If it still fails, export diagnostics |
 | 藍牙未開啟，無法掃描 (Bluetooth is off, scanning is not running) | Tooltip | Turn on Bluetooth in Windows |
 | 設定檔無法讀取，也無法備份；這次的設定不會儲存，原檔保持不動 (The settings file cannot be read or backed up; this run's settings are not saved and the file is left alone) | Window | Export diagnostics, see [Receiver troubleshooting](../../troubleshooting-receiver.md) (in Chinese) |

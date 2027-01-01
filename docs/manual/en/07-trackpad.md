@@ -77,7 +77,7 @@ If the corner keeps showing Bluetooth (藍牙), see Keyboard connection and typi
 |---|---|---|
 | Mac has not allowed trackpad control (Mac 未允許觸控板控制) | Allow trackpad control (允許觸控板控制) is not checked in the menu bar panel | On the Mac, open the menu bar panel and check Allow trackpad control (允許觸控板控制) |
 | Connecting to the trackpad... (正在連接觸控板…) | The trackpad channel is being set up | Wait a few seconds |
-| Cannot connect to the trackpad. Tap Keyboard, then Trackpad to try again (無法連接觸控板，請按鍵盤再按觸控板重試) | Setting up the channel timed out | Tap Keyboard (鍵盤), then tap Trackpad (觸控板) to try again |
+| Cannot connect to the trackpad. Tap Keyboard, then Trackpad to try again (無法連接觸控板，請按鍵盤再按觸控板重試) | Setting up the channel timed out, or this Bluetooth connection cannot carry complete trackpad data | Tap Keyboard (鍵盤), then tap Trackpad (觸控板) to try again. If that does not help, hide the keyboard and bring it up again so that it reconnects |
 | Not connected to a Mac yet (尚未連線 Mac) | The iPhone is not connected to the Mac | See Not connected (未連接) in [06 Using the keyboard](06-using-the-keyboard.md) |
 
 <img src="../images/kb-trackpadDenied.png" width="360" alt="The trackpad page with gray text in the middle: Mac has not allowed trackpad control (Mac 未允許觸控板控制)">

@@ -61,21 +61,24 @@ When it works, the Paired Mac (已配對 Mac) page on the iPhone shows Paired Ma
 
 Before you start, make sure the receiver is installed and running (see [04b Install the Windows receiver](04b-install-windows-receiver.md) or [04c Install the Linux receiver](04c-install-linux-receiver.md)), Bluetooth is on for the computer, and the iPhone is next to it. The pairing window lasts 120 seconds.
 
-1. In the computer's tray menu, choose Pair a new phone (配對新手機). The first line of the menu changes to "Pairing: open the pairing screen on the phone" (配對中，請在手機上開啟配對畫面). The item cannot be clicked while receiving is stopped, so choose Start receiving (開始接收) first.
-2. On the iPhone, open **Remote Keyboard**, go to Setup progress (設定進度) at the top, tap Paired computers (已配對電腦), then tap Add computer (新增電腦). The screen shows On the computer's receiver menu, click "Pair new iPhone" (Windows and Linux: "Pair a new phone"). This screen connects automatically. (在電腦的接收端選單按「配對新 iPhone」（Windows、Linux 為「配對新手機」），這個畫面會自動連上。) Within a few seconds it connects to the computer.
-3. Once connected, the iPhone shows Computer to pair (要配對的電腦, the computer's name and platform) and a six-digit Pairing code (配對碼). The computer opens a dialog at the same time, showing the phone's name and the same code:
+1. In the computer's tray menu, choose Pair a new device (配對新裝置). The first line of the menu changes to "Pairing: open the pairing screen on the phone or Mac" (配對中，請在手機或 Mac 上開啟配對畫面). The item cannot be clicked while receiving is stopped, so choose Start receiving (開始接收) first.
+2. On the iPhone, open **Remote Keyboard**, go to Setup progress (設定進度) at the top, tap Paired computers (已配對電腦), then tap Add computer (新增電腦). The screen shows On the computer's receiver menu, click "Pair new iPhone" (Windows and Linux: "Pair a new device"). This screen connects automatically. (在電腦的接收端選單按「配對新 iPhone」（Windows、Linux 為「配對新裝置」），這個畫面會自動連上。) Within a few seconds it connects to the computer.
+3. Once connected, the iPhone shows Computer to pair (要配對的電腦, the computer's name and platform) and a six-digit Pairing code (配對碼). The computer opens a dialog at the same time, showing the phone's name and the same code. The orange text under the computer's name, No password-field protection: text goes to the window in front (沒有密碼欄保護：文字會送到最前面的視窗), is a reminder, not an error. You can go on pairing:
 
 | System | Dialog | Buttons |
 |---|---|---|
 | Windows | Title "Remote Keyboard". Text: Phone "phone name" wants to pair. Pairing code: six digits. Does the phone show the same code? (手機「手機名稱」要求配對。配對碼：六位數字。手機上顯示的配對碼相同嗎？) | Yes and No (是、否), in the Windows display language |
-| Linux | Title "Pair a new phone" (配對新手機). Same text | Same code (相符) and Different (不相符) in English, 相符 and 不相符 in Chinese |
+| Linux | Title "Pair a new device" (配對新裝置). Same text | Same code (相符) and Different (不相符) in English, 相符 and 不相符 in Chinese |
 
 4. Check that the six digits on the iPhone and in the computer's dialog are exactly the same. If they match, choose Yes (Windows) or Same code (Linux) on the computer, and tap Confirm (確認) on the iPhone. If they differ, choose No or Different on the computer, tap Cancel (取消) on the iPhone, and start again from step 1.
+
+   If the dialog says Computer "…" wants to pair (電腦「…」要求配對), not Phone, choose No or Different. This version cannot control this computer from a Mac yet, so your own Mac never asks this. Refusing also ends the pairing window. To pair the phone, start again from step 1.
+
 5. The iPhone shows Saved. After the computer also confirms, tap Done. (已儲存。電腦也按確認之後，再按完成。) Tap Done (完成). The computer has no Done button. It is finished once you have chosen Yes or Same code.
 
 The computer's dialog closes by itself if the connection ends or the pairing window runs out.
 
-When it works, the Paired computers (已配對電腦) page on the iPhone lists this computer, and the Paired phones (已配對的手機) list in the computer's tray menu shows this phone. For failure messages on the computer, see the tooltip tables in 04b or 04c.
+When it works, the Paired computers (已配對電腦) page on the iPhone lists this computer, with No password-field protection (沒有密碼欄保護) after the platform name, and the Paired devices (已配對的裝置) list in the computer's tray menu shows this phone. For failure messages on the computer, see the tooltip tables in 04b or 04c.
 
 ## Messages when pairing fails
 
@@ -99,7 +102,7 @@ For Bluetooth failures, first check that the top of the menu bar panel shows no 
 | Situation | What to do |
 |---|---|
 | The keyboard shows Pairing verification failed (配對驗證失敗), or you want to switch to another iPhone | Pair again on both devices: click Pair new iPhone (配對新 iPhone) on the Mac, tap Pair Mac (配對 Mac) on the iPhone, check the pairing code, click or tap Confirm (確認) on both, then finish with Done (完成) |
-| You want to remove this pairing | On the menu bar panel, click Unpair (解除配對). On the iPhone, open Setup progress > Paired Mac (設定進度 > 已配對 Mac) and tap Unpair (解除配對). On Windows and Linux, open Paired phones (已配對的手機) in the tray menu, pick the phone and choose Delete (刪除) |
+| You want to remove this pairing | On the menu bar panel, click Unpair (解除配對). On the iPhone, open Setup progress > Paired Mac (設定進度 > 已配對 Mac) and tap Unpair (解除配對). On Windows and Linux, open Paired devices (已配對的裝置) in the tray menu, pick the phone and choose Delete (刪除) |
 
 After you unpair, the iPhone keyboard shows Not paired (尚未配對) in Remote (遠端) mode. You need to pair again before you can send text.
 

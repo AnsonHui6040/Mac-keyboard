@@ -11,17 +11,17 @@ Windows 接收端是安裝在 Windows 電腦上的接收程式。iPhone 傳來�
 | 作業系統 | Windows 11，x64 |
 | 藍牙 | 電腦有藍牙（支援 Bluetooth LE），而且已開啟 |
 | 權限 | 一般使用者帳號即可，安裝時不需要系統管理員 |
-| 網路 | 接收端運作時不需要網路，文字只經藍牙傳送 |
+| 網路 | 沒有網路也能使用，文字只經藍牙傳送。按「配對新裝置」後的配對時段內，接收端會在區域網路尋找 Mac，見[隱私說明](../distribution/privacy-note.md) |
 
 這個版本沒有數位簽章，第一次執行時 Windows 會顯示 SmartScreen 警告，需要手動允許。
 
 ## 一、下載、驗證並安裝
 
-1. 從 GitHub Release 取得安裝檔 `RemoteKeyboard-Setup-0.2.1-alpha.1.exe`，以及同一頁的 `SHA256SUMS.txt`。
+1. 從 GitHub Release 取得安裝檔 `RemoteKeyboard-Setup-0.3.0-alpha.1.exe`，以及同一頁的 `SHA256SUMS.txt`。
 2. 打開 PowerShell，執行下面的指令，把檔案路徑換成你的安裝檔位置。
 
 ```powershell
-Get-FileHash .\RemoteKeyboard-Setup-0.2.1-alpha.1.exe -Algorithm SHA256
+Get-FileHash .\RemoteKeyboard-Setup-0.3.0-alpha.1.exe -Algorithm SHA256
 ```
 
 3. 比對輸出的 Hash 與 `SHA256SUMS.txt` 裡該檔案的值，兩者必須完全相同。值不同時請重新下載，不要安裝。
@@ -53,11 +53,11 @@ Get-FileHash .\RemoteKeyboard-Setup-0.2.1-alpha.1.exe -Algorithm SHA256
 
 | 項目（中文） | 項目（英文） | 說明 |
 |---|---|---|
-| 第一行（狀態）：接收中，等待手機連線、已連線：手機名稱、配對中，請在手機上開啟配對畫面、已停止接收 | Receiving, waiting for a phone; Connected: phone name; Pairing: open the pairing screen on the phone; Receiving stopped | 目前的狀態。這一行不能按 |
+| 第一行（狀態）：接收中，等待手機連線、已連線：手機名稱、配對中，請在手機或 Mac 上開啟配對畫面、已停止接收 | Receiving, waiting for a phone; Connected: phone name; Pairing: open the pairing screen on the phone or Mac; Receiving stopped | 目前的狀態。這一行不能按 |
 | 停止接收、開始接收 | Stop receiving、Start receiving | 「停止接收」會中斷目前連線並停止掃描，直到按「開始接收」或重新啟動接收端才恢復。「已停止」不會存入設定，重新啟動後一律接收中 |
 | 電腦名稱　改名… | Computer name　Rename… | 這一行以目前的電腦名稱開頭，預設是「Windows」。按下去會出現輸入框，用來改這台電腦在手機上顯示的名稱，最多 32 個位元組。改名後，已配對的 iPhone 要重新配對才會顯示新名稱 |
-| 配對新手機 | Pair a new phone | 開始配對，見 [05 配對](05-pairing.md)。已停止接收時不能按 |
-| 已配對的手機 | Paired phones | 列出已配對的手機。選一支手機，再按「刪除」，就解除這支手機的配對。沒有任何手機時顯示「尚未配對任何手機」。最多可以配對 8 支 |
+| 配對新裝置 | Pair a new device | 開始配對，見 [05 配對](05-pairing.md)。已停止接收時不能按 |
+| 已配對的裝置 | Paired devices | 列出已配對的手機。選一支手機，再按「刪除」，就解除這支手機的配對。沒有任何手機時顯示「尚未配對任何裝置」。最多可以配對 8 部 |
 | 允許觸控板控制 | Allow trackpad control | 勾選時，iPhone 可以控制游標，見 [07 觸控板](07-trackpad.md) |
 | 開機自動啟動 | Start at sign-in | 勾選時，登入 Windows 後自動執行接收端 |
 | 匯出診斷資料 | Export diagnostics | 在桌面產生診斷用的 zip 檔，內容見 [接收端排錯](../troubleshooting-receiver.md) |
@@ -69,8 +69,8 @@ Get-FileHash .\RemoteKeyboard-Setup-0.2.1-alpha.1.exe -Algorithm SHA256
 |---|---|---|
 | 這支手機需要重新配對 | 提示文字 | 在手機與電腦兩邊重新配對 |
 | 請更新 iPhone App | 提示文字 | 把 iPhone App 更新到同一版 |
-| 配對失敗，請再試一次 | 視窗 | 重新按「配對新手機」 |
-| 已配對 8 支手機，請先刪除一支 | 視窗 | 到「已配對的手機」刪除不用的手機 |
+| 配對失敗，請再試一次 | 視窗 | 重新按「配對新裝置」 |
+| 已配對 8 部裝置，請先刪除一部 | 視窗 | 到「已配對的裝置」刪除不用的手機 |
 | 無法儲存配對資料 | 視窗 | 重新配對；仍失敗就匯出診斷資料 |
 | 藍牙未開啟，無法掃描 | 提示文字 | 開啟 Windows 的藍牙 |
 | 設定檔無法讀取，也無法備份；這次的設定不會儲存，原檔保持不動 | 視窗 | 匯出診斷資料，見 [接收端排錯](../troubleshooting-receiver.md) |
