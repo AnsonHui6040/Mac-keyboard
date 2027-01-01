@@ -1,6 +1,6 @@
 # 06 Using the keyboard
 
-This chapter explains how to type with Remote Keyboard, including English, symbols, handwriting (手寫) and Quick (速成), and what the various messages above the keyboard mean.
+This chapter explains how to type with Remote Keyboard, including English, symbols, handwriting (手寫) and the other Chinese input methods, and what the various messages above the keyboard mean.
 
 Before you start, confirm that you have finished pairing (see [05 Pairing](05-pairing.md)), that the Receiver on the Mac is open, and that the cursor on the Mac is in a text field, for example in a TextEdit document.
 
@@ -61,6 +61,15 @@ When the draft is empty, the draft bar shows Type a draft (輸入草稿).
 
 When it works, after you press Send (傳送), the text from the draft appears in the field the Mac is currently in.
 
+If not everything was sent, or the connection drops while sending, text stays in the draft:
+
+| Situation | Draft | What to do |
+|---|---|---|
+| It shows Draft not fully sent, the rest stays in the draft (草稿未全部送出，餘下內容留在草稿) | Only the part that was not sent is left | Tap Send (傳送) again once the connection is back to normal |
+| It shows The draft may already be typed, check first (草稿可能已輸入，請先核對) | The connection dropped while sending. Text the computer did not confirm goes back into the draft. It may already be typed on the computer | Look at the text on the computer first, delete the part of the draft that is already there, then tap Send (傳送). The keyboard never sends it again by itself |
+
+While that text is still in the draft, the status line shows a red Check the draft (請核對草稿) instead of Connected (已連接) after you reconnect. It goes back to normal once you clear or send the draft.
+
 ## English
 
 The default page is the English keyboard.
@@ -83,7 +92,16 @@ The default page is the English keyboard.
 
 ## Chinese
 
-Tap Chinese/English (中英) to switch between Chinese and English. Which input method the Chinese page uses is set in Chinese input and handwriting (中文輸入與手寫) in the app (see [08 App settings](08-app-settings.md)). You can choose handwriting (手寫) or Quick (速成).
+Tap Chinese/English (中英) to switch between Chinese and English. Which input method the Chinese page uses is set in Chinese input and handwriting (中文輸入與手寫) in the app (see [08 App settings](08-app-settings.md)). You can choose Handwriting (手寫), Quick (速成), Cangjie (倉頡), Zhuyin (注音), Jyutping (粵拼), KeyKey Smart Cantonese (KeyKey 智慧粵語) or Pinyin (拼音).
+
+| Input method | Keys |
+|---|---|
+| Quick (速成), Cangjie (倉頡, fifth generation) | Same letter positions as the English page, with the radicals on the keys |
+| Zhuyin (注音) | The standard Zhuyin layout |
+| Jyutping (粵拼), Pinyin (拼音) | The English letter layout. Zhuyin, Jyutping and Pinyin all accept initials only |
+| KeyKey Smart Cantonese (KeyKey 智慧粵語) | The English letter layout. See "KeyKey Smart Cantonese" below |
+
+With Cangjie, Zhuyin, Jyutping and Pinyin, the candidate bar works the same way as described under Quick below.
 
 ### Handwriting (手寫)
 
@@ -112,6 +130,31 @@ The Quick (速成) page has the same key positions as the English page. The main
 
 <img src="../images/kb-quickComposing.png" width="360" alt="Typing with Quick (速成). The draft bar shows the characters already chosen, and the candidate bar below shows the next candidate characters, with the first candidate on a light background">
 
+### KeyKey Smart Cantonese (KeyKey 智慧粵語)
+
+Type the Cantonese sound in English letters. You do not have to choose a romanization first. For example, both `heunggong` and `heungkong` give 香港.
+
+1. Type the sound with the letter keys. You can type several characters in a row without choosing each one.
+2. The candidate bar shows the candidates. Tap the one you want, or press Space (空白) to enter the current result.
+3. If you mistype, press the delete key to remove one letter at a time.
+
+| Situation | Details |
+|---|---|
+| Learning | KeyKey remembers the words you choose and moves the ones you use often to the front. The record stays on this iPhone, and you can clear it in the app, see [08 App settings](08-app-settings.md) |
+| Very long sentences | Up to 15 syllables or 60 letters are composed at a time. Beyond 15 syllables, the first word is entered by itself and the rest goes on composing. After 60 letters, more letter keys do nothing until you press Space or tap a candidate |
+| Letters that make no sound | For letters that do not form a sound at all, such as `qqqq`, Space or Return enters them as they are |
+
+KeyKey Smart Cantonese uses KeyKey's engine and lexicon. It is not an official version of KeyKey. For the sources and authors, see the [KeyKey rights notice](../../distribution/keykey-rights-notice.md) (in Chinese, with an English summary). This version has Smart Cantonese only, not KeyKey's other input methods.
+
+### When Chinese input is not available
+
+If the data of an input method cannot be loaded, the candidate bar keeps showing the reason until it works again or you choose another method.
+
+| Text | What to do |
+|---|---|
+| Chinese input is unavailable for now. Switch to handwriting in the app (中文輸入暫時無法使用，請到 App 改用手寫) | Hide the keyboard and bring it up again. If it still appears, choose Handwriting (手寫) in Chinese input and handwriting (中文輸入與手寫) in the app |
+| The Quick code table could not be loaded (速成字碼表無法載入) | Same as above |
+
 ## Hide the keyboard
 
 Tap the key with the down arrow, just right of the middle of the top bar, to hide the keyboard.
@@ -123,6 +166,7 @@ In Remote (遠端) mode, the status text is to the right of the Local (本機) a
 | Text | What it means | What to do |
 |---|---|---|
 | Connected (已連接) | Connected to the Mac and ready to type | Nothing |
+| Check the draft (請核對草稿) | Connected, but the draft holds text that was not confirmed when the connection dropped | See "The draft bar" above |
 | Not connected (未連接) | The iPhone cannot find or reach the Mac | See "Not connected (未連接)" below |
 | Not paired (尚未配對) | This iPhone has not been paired with the Mac | Open Remote Keyboard and pair following [05 Pairing](05-pairing.md). The Trackpad (觸控板) does not work while not paired either |
 | password entry blocked (密碼不能輸入) | The Mac is in a password field, Secure Input is on, or the screen is locked | See "How passwords are handled" below |
@@ -156,6 +200,7 @@ If text you type does not reach the Mac, the status line briefly shows a notice 
 | Mac is composing text, not entered (Mac 正在組字，未輸入) | The input method on the Mac is in the middle of composing | Finish or cancel the composition on the Mac, then type again |
 | Input method switch failed (輸入法切換失敗) | The Mac could not switch to English input automatically | Switch to an English input method on the Mac yourself, then type again |
 | Mac input failed, Mac cannot process it, wrong order, not entered (Mac 輸入失敗、Mac 無法處理、順序錯誤，未輸入) | This attempt to type did not succeed | Type again. If it keeps appearing, quit the Receiver and open it again |
+| This character is too long to send (這個字元太長，無法送出) | The data of one character is too large, for example an emoji made of many parts | Use another character |
 | N keys not confirmed as delivered (N 個按鍵未確認是否送達), where N is a number | The connection dropped and some keys did not get a confirmation from the Mac | Check the text on the Mac, then add what is missing or delete what is duplicated |
 
 <img src="../images/kb-statusNote.png" width="360" alt="The status line area showing two lines of red text: 2 keys not confirmed as delivered (2 個按鍵未確認是否送達)">

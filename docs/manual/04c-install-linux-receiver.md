@@ -4,36 +4,36 @@ Linux 接收端是安裝在 Ubuntu 或 Debian 電腦上的接收程式。iPhone 
 
 這一章適用於 Ubuntu 26.04（GNOME）與 Debian 13（Xfce）。兩者的輸入方式不同，不同的地方會分開說明。Mac 請看 [04 安裝 Mac Receiver](04-install-mac-receiver.md)，Windows 請看 [04b 安裝 Windows 接收端](04b-install-windows-receiver.md)。
 
-**v0.2.1 Alpha 的安裝檔只支援 Ubuntu。** 在 Debian 13（Xfce）安裝這個版本，手機可以配對，但不能打字，也不能移動游標；請等下一個版本。本章標明 Xfce 的內容從下一個版本開始適用。
+**Debian 13（Xfce）需要 v0.3.0 Alpha 或之後的版本。** 舊版在 Xfce 可以配對，但不能打字，也不能移動游標。
 
 ## 需求
 
 | 項目 | 需求 |
 |---|---|
 | 作業系統（二選一） | Ubuntu 26.04，x86_64，桌面為 GNOME，工作階段為 Wayland |
-| | Debian 13，x86_64，桌面為 Xfce，工作階段為 X11（v0.2.1 之後的版本） |
+| | Debian 13，x86_64，桌面為 Xfce，工作階段為 X11 |
 | 藍牙 | 電腦有藍牙（支援 Bluetooth LE），而且已開啟 |
 | 權限 | 安裝時需要 `sudo`，執行接收端不需要 |
-| 網路 | 接收端運作時不需要網路，文字只經藍牙傳送 |
+| 網路 | 沒有網路也能使用，文字只經藍牙傳送。按「配對新裝置」後的配對時段內，接收端會在區域網路尋找 Mac，見[隱私說明](../distribution/privacy-note.md) |
 
 安裝套件會一併安裝下列相依套件：`zenity`、`gnome-keyring`、`bluez`。
 
-輸入文字在 Ubuntu 還需要 `xdg-desktop-portal` 與 `xdg-desktop-portal-gnome`。v0.2.1 會一併安裝；從下一個版本開始改為建議套件，Ubuntu 的 GNOME 桌面通常已經有，沒有時執行 `sudo apt install xdg-desktop-portal-gnome`。Xfce 用不到這兩個套件。
+輸入文字在 Ubuntu 還需要 `xdg-desktop-portal` 與 `xdg-desktop-portal-gnome`。從 v0.3.0 開始，這兩個是建議套件；Ubuntu 的 GNOME 桌面通常已經有，沒有時執行 `sudo apt install xdg-desktop-portal-gnome`。Xfce 用不到這兩個套件。
 
 ## 一、下載、驗證並安裝
 
-1. 從 GitHub Release 取得 `remote-keyboard_0.2.1.alpha.1_amd64.deb`，以及同一頁的 `SHA256SUMS.txt`。
+1. 從 GitHub Release 取得 `remote-keyboard_0.3.0.alpha.1_amd64.deb`，以及同一頁的 `SHA256SUMS.txt`。
 2. 打開「終端機」，執行下面的指令，把檔案路徑換成你的 `.deb` 位置。
 
 ```bash
-sha256sum remote-keyboard_0.2.1.alpha.1_amd64.deb
+sha256sum remote-keyboard_0.3.0.alpha.1_amd64.deb
 ```
 
 3. 比對輸出的值與 `SHA256SUMS.txt` 裡該檔案的值，兩者必須完全相同。值不同時請重新下載，不要安裝。
 4. 在 `.deb` 所在的資料夾執行：
 
 ```bash
-sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
+sudo apt install ./remote-keyboard_0.3.0.alpha.1_amd64.deb
 ```
 
 安裝後，`/usr/bin/rk-receiver` 是接收端，`/usr/bin/rk-diag` 是診斷工具，應用程式選單多了一個「Remote Keyboard」項目。
@@ -56,11 +56,11 @@ sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
 
 | 項目（中文） | 項目（英文） | 說明 |
 |---|---|---|
-| 第一行（狀態）：接收中，等待手機連線、已連線：手機名稱、配對中，請在手機上開啟配對畫面、已停止接收、電腦未授權，請選「重新授權」 | Receiving, waiting for a phone; Connected: phone name; Pairing: open the pairing screen on the phone; Receiving stopped; Not authorized to type: choose Authorize again | 目前的狀態。這一行不能按 |
+| 第一行（狀態）：接收中，等待手機連線、已連線：手機名稱、配對中，請在手機或 Mac 上開啟配對畫面、已停止接收、電腦未授權，請選「重新授權」 | Receiving, waiting for a phone; Connected: phone name; Pairing: open the pairing screen on the phone or Mac; Receiving stopped; Not authorized to type: choose Authorize again | 目前的狀態。這一行不能按 |
 | 停止接收、開始接收 | Stop receiving、Start receiving | 「停止接收」會中斷目前連線並停止掃描，直到按「開始接收」或重新啟動接收端才恢復。「已停止」不會存入設定，重新啟動後一律接收中 |
 | 電腦名稱　改名… | Computer name　Rename… | 這一行以目前的電腦名稱開頭，預設是「Linux」。按下去會出現輸入框，用來改這台電腦在手機上顯示的名稱，最多 32 個位元組。改名後，已配對的 iPhone 要重新配對才會顯示新名稱 |
-| 配對新手機 | Pair a new phone | 開始配對，見 [05 配對](05-pairing.md)。已停止接收時不能按 |
-| 已配對的手機 | Paired phones | 列出已配對的手機。選一支手機，再按「刪除」，就解除這支手機的配對。沒有任何手機時顯示「尚未配對任何手機」。最多可以配對 8 支 |
+| 配對新裝置 | Pair a new device | 開始配對，見 [05 配對](05-pairing.md)。已停止接收時不能按 |
+| 已配對的裝置 | Paired devices | 列出已配對的手機。選一支手機，再按「刪除」，就解除這支手機的配對。沒有任何手機時顯示「尚未配對任何裝置」。最多可以配對 8 部 |
 | 允許觸控板控制 | Allow trackpad control | 勾選時，iPhone 可以控制游標，見 [07 觸控板](07-trackpad.md) |
 | 非 ASCII 文字改用貼上 | Paste non-ASCII text | 只在 Ubuntu 出現，預設勾選。見本章第六節 |
 | 開機自動啟動 | Start at sign-in | 勾選時，登入桌面後自動執行接收端 |
@@ -77,11 +77,11 @@ sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
 | 這個桌面環境不支援打字 | 選單第一行 | 改用本章「需求」列出的桌面環境 |
 | 這支手機需要重新配對 | 提示文字 | 在手機與電腦兩邊重新配對 |
 | 請更新 iPhone App | 提示文字 | 把 iPhone App 更新到同一版 |
-| 配對失敗，請再試一次 | 視窗 | 重新按「配對新手機」 |
-| 已配對 8 支手機，請先刪除一支 | 視窗 | 到「已配對的手機」刪除不用的手機 |
+| 配對失敗，請再試一次 | 視窗 | 重新按「配對新裝置」 |
+| 已配對 8 部裝置，請先刪除一部 | 視窗 | 到「已配對的裝置」刪除不用的手機 |
 | 無法儲存配對資料 | 視窗 | 重新配對；仍失敗就匯出診斷資料 |
 | 藍牙未開啟，無法掃描 | 提示文字 | 開啟電腦的藍牙 |
-| 讀不到已配對手機的金鑰，鑰匙圈可能還沒解鎖 | 提示文字 | 解鎖 GNOME 鑰匙圈，接收端稍後會再讀一次 |
+| 讀不到已配對裝置的金鑰，鑰匙圈可能還沒解鎖 | 提示文字 | 解鎖 GNOME 鑰匙圈，接收端稍後會再讀一次 |
 | 設定檔無法讀取，也無法備份；這次的設定不會儲存，原檔保持不動 | 視窗 | 匯出診斷資料，見 [接收端排錯](../troubleshooting-receiver.md) |
 
 ## 四、開機自動啟動與從舊的手動安裝升級
@@ -96,7 +96,7 @@ sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
 
 接收端啟動時，如果自動啟動已經開啟，而項目指向的不是自己，會把項目改寫成 `/usr/bin/rk-receiver`，所以不必重新勾選。
 
-開機時如果使用「自動登入」，不必輸入密碼，GNOME 鑰匙圈就不會解鎖。這時接收端讀不到已配對手機的金鑰，系統匣提示「讀不到已配對手機的金鑰，鑰匙圈可能還沒解鎖」，iPhone 也連不上。解決方式擇一：
+開機時如果使用「自動登入」，不必輸入密碼，GNOME 鑰匙圈就不會解鎖。這時接收端讀不到已配對裝置的金鑰，系統匣提示「讀不到已配對裝置的金鑰，鑰匙圈可能還沒解鎖」，iPhone 也連不上。解決方式擇一：
 
 - 在「設定」的使用者頁面（Ubuntu；Xfce 則在登入管理員的設定）關閉「自動登入」，開機時輸入密碼。
 - 用「密碼與金鑰」（seahorse）把「登入」鑰匙圈的密碼改成空白。這樣開機就不必解鎖，但能操作這台電腦的人都能讀取鑰匙圈裡的內容。
@@ -116,7 +116,7 @@ sudo apt install ./remote-keyboard_0.2.1.alpha.1_amd64.deb
 | 項目 | 說明 |
 |---|---|
 | 沒有焦點安全閘 | Linux 接收端不判斷目前的欄位是什麼。文字會送到目前最前面的視窗，包括密碼欄。要打字前，先確認游標在你要輸入的欄位，不要用這個鍵盤輸入密碼 |
-| 非 ASCII 文字用貼上（Ubuntu） | 中文、表情符號等非 ASCII 文字，預設經剪貼簿貼上，所以每次輸入都會覆蓋電腦剪貼簿裡原本的內容。取消勾選「非 ASCII 文字改用貼上」就不會動剪貼簿，但接收端只能直接打出 Latin-1 範圍內的字元 |
+| 非 ASCII 文字用貼上（Ubuntu） | 中文、表情符號等非 ASCII 文字，預設經剪貼簿貼上。貼完後，接收端會放回剪貼簿原本的文字；原本是圖片等其他內容時，剪貼簿會被清空。取消勾選「非 ASCII 文字改用貼上」就不會動剪貼簿，但接收端只能直接打出 Latin-1 範圍內的字元 |
 | 逐字輸入（Xfce） | 所有文字都逐字打出，不會動剪貼簿，每 100 個字約需 2.5 至 3.5 秒。文字還在輸入時，不要用電腦本身的鍵盤打字，否則兩邊的字會混在一起 |
 | 選單開著時不能輸入（Xfce） | 系統匣選單或其他選單開著時會佔用鍵盤，手機傳來的文字會送到選單，不會進入視窗。先按 Esc 關閉選單再打字 |
 | 捲動（Xfce） | 捲動以滑鼠滾輪的一格為單位，不是連續捲動 |

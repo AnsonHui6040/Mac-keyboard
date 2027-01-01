@@ -70,10 +70,21 @@ On the main screen, under Settings (設定), tap Chinese input and handwriting (
 | Item | Details |
 |---|---|
 | Handwriting (手寫) | The Chinese page uses handwriting |
-| Quick (速成) | The Chinese page uses Quick, a simplified form of Cangjie |
+| Quick (速成), Cangjie (倉頡), Zhuyin (注音), Jyutping (粵拼), Pinyin (拼音) | The Chinese page uses the method you choose. Quick is a simplified form of Cangjie. For the keys, see "Chinese" in [06 Using the keyboard](06-using-the-keyboard.md) |
+| KeyKey Smart Cantonese (KeyKey 智慧粵語) | The Chinese page uses KeyKey's Cantonese input method. When you choose it, a KeyKey section appears below |
 | Turn on Full Access (開啟完整取用) | Jumps to Settings, where you turn on Full Access for the keyboard |
 
 The method currently in use has a filled dot in front of it. On the keyboard, use the Chinese/English (中英) key to switch between Chinese and English. Handwriting needs Allow Full Access. Without Full Access, the Chinese page uses Quick (速成) instead. A change takes effect after you reopen the keyboard.
+
+### KeyKey learning record (學習紀錄)
+
+With KeyKey Smart Cantonese selected, KeyKey remembers the words you choose. To delete this record:
+
+1. Tap Clear learning record (清除學習紀錄).
+2. When asked Clear the KeyKey learning record? (清除 KeyKey 學習紀錄？), tap Clear (清除). The page shows Clear requested. It takes effect the next time you open the keyboard (已要求清除，下次開啟鍵盤時生效。).
+3. Open the keyboard and go to the Chinese page once with KeyKey Smart Cantonese. The record is deleted at that point and cannot be restored.
+
+The record stays on this iPhone. It is not uploaded and is not part of iPhone backups. Deleting the app deletes it too.
 
 ### Handwriting model (手寫模型)
 
@@ -120,7 +131,7 @@ On the main screen, under Help (幫助), tap About and licenses (關於與授權
 | Item | Details |
 |---|---|
 | Version (版本) | The build time of this version |
-| Licenses (授權) | Lists the link to the terms for handwriting recognition (Google ML Kit), and the license note for the Quick (速成) code table |
+| Licenses (授權) | Lists the link to the terms for handwriting recognition (Google ML Kit), and the license notes for the Quick (速成) code table, RIME and KeyKey |
 
 ## GitHub and the legal notice
 

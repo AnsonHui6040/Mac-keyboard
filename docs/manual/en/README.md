@@ -4,7 +4,7 @@
 
 The app shows Chinese labels. This manual writes every label, message, button and setting name in English first, with the Chinese exactly as it appears on screen in parentheses after it. Screenshots are the original ones, so they show the Chinese interface.
 
-This manual explains how to install, set up and use Remote Keyboard v0.2.1 Alpha on an iPhone and a computer (a Mac, Windows 11 or Ubuntu 26.04; versions after v0.2.1 also support Debian 13 with Xfce). Every chapter has numbered steps and screenshots, and ends by saying what you should see when it worked.
+This manual explains how to install, set up and use Remote Keyboard v0.3.0 Alpha on an iPhone and a computer (a Mac, Windows 11, Ubuntu 26.04 or Debian 13 with Xfce). Every chapter has numbered steps and screenshots, and ends by saying what you should see when it worked.
 
 To see the whole process once before you start, watch the install tutorial video: [Remote Keyboard install tutorial](https://youtu.be/dGhEuzRpAEg).
 
@@ -19,7 +19,7 @@ To see the whole process once before you start, watch the install tutorial video
 | [04b Install the Windows receiver](04b-install-windows-receiver.md) | Install the receiving program on Windows 11, handle the SmartScreen warning, learn the tray menu | First install, when your computer runs Windows |
 | [04c Install the Linux receiver](04c-install-linux-receiver.md) | Install the `.deb` on Ubuntu 26.04 or Debian 13 (Xfce), allow Remote Desktop on Ubuntu, learn the tray menu | First install, when your computer runs Linux |
 | [05 Pairing](05-pairing.md) | Pair your iPhone with your Mac | First install, or whenever you need to pair again |
-| [06 Using the keyboard](06-using-the-keyboard.md) | Typing, handwriting, Quick (速成), status messages and how passwords are handled | Every day |
+| [06 Using the keyboard](06-using-the-keyboard.md) | Typing, Chinese input, status messages and how passwords are handled | Every day |
 | [07 Trackpad](07-trackpad.md) | Control the Mac's pointer from your iPhone | Every day |
 | [08 App settings](08-app-settings.md) | Main screen, Keyboard feedback (鍵盤回饋), Trackpad (觸控板), Chinese input and handwriting (中文輸入與手寫), Dictation (聽寫), Tutorial (使用教學), legal notices | When you want to adjust something |
 | [09 Refresh and update](09-refresh-and-update.md) | Refresh every 7 days, and update to a new version | Every week, or when a new version arrives |

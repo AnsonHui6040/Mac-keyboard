@@ -1,6 +1,6 @@
 # Remote Keyboard 使用手冊
 
-這份手冊說明如何在 iPhone 與電腦（Mac、Windows 11、Ubuntu 26.04；v0.2.1 之後的版本另支援 Debian 13 Xfce）上安裝、設定並使用 Remote Keyboard v0.2.1 Alpha 版。每一章都按步驟編號，附上畫面截圖，並在章節結尾寫明成功時應該看到什麼。
+這份手冊說明如何在 iPhone 與電腦（Mac、Windows 11、Ubuntu 26.04、Debian 13 Xfce）上安裝、設定並使用 Remote Keyboard v0.3.0 Alpha 版。每一章都按步驟編號，附上畫面截圖，並在章節結尾寫明成功時應該看到什麼。
 
 想先看一次完整流程，可以看安裝教學影片：[Remote Keyboard 安裝教學](https://youtu.be/dGhEuzRpAEg)。
 
@@ -15,7 +15,7 @@
 | [04b 安裝 Windows 接收端](04b-install-windows-receiver.md) | 在 Windows 11 安裝接收程式，處理 SmartScreen 警告，認識系統匣選單 | 第一次安裝，電腦是 Windows 時 |
 | [04c 安裝 Linux 接收端](04c-install-linux-receiver.md) | 在 Ubuntu 26.04 或 Debian 13（Xfce）安裝 `.deb`，在 Ubuntu 允許遠端桌面，認識系統匣選單 | 第一次安裝，電腦是 Linux 時 |
 | [05 配對](05-pairing.md) | 把 iPhone 與 Mac 配成一組 | 第一次安裝，或需要重新配對時 |
-| [06 使用鍵盤](06-using-the-keyboard.md) | 打字、手寫、速成、狀態提示與密碼的處理 | 每天使用 |
+| [06 使用鍵盤](06-using-the-keyboard.md) | 打字、中文輸入、狀態提示與密碼的處理 | 每天使用 |
 | [07 觸控板](07-trackpad.md) | 用 iPhone 控制 Mac 的游標 | 每天使用 |
 | [08 App 設定](08-app-settings.md) | 主畫面、鍵盤回饋、觸控板、中文輸入與手寫、聽寫、使用教學、法律聲明 | 想調整時 |
 | [09 續簽與更新](09-refresh-and-update.md) | 每 7 天續簽，以及更新版本 | 每週，或收到新版本時 |
