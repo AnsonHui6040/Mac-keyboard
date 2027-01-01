@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# every music file listed in src/promo/music.ts must exist (the list is empty until the user picks a track)
+# every music file listed in src/promo/music.ts must exist (the music is beat-aligned to the first host switch: frame 498 is the cut point, frame 523 is the tap)
 MISSING=$(node --input-type=module -e "
 import('./src/promo/music.ts').then(async (m) => {
   const { existsSync } = await import('node:fs');
